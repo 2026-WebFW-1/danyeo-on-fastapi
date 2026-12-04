@@ -23,18 +23,7 @@ class ValidationErrorBody(ErrorBody):
     errors: list[FieldError]
 
 
-class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str):
-        self.status = status
-        self.code = code
-        self.message = message
-
-
 def register_errors(app: FastAPI) -> None:
-    @app.exception_handler(ApiError)
-    async def api_error(request: Request, exc: ApiError):
-        return JSONResponse({"code": exc.code, "message": exc.message}, status_code=exc.status)
-
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
         # Pydantic 오류의 input에는 비밀번호를 포함한 요청 본문이 들어갈 수 있다.

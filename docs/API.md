@@ -9,7 +9,7 @@
 | 지금 (`src/services/`) | 새 API |
 | --- | --- |
 | `auth.signInWithPassword` · `signOut` · `getSession` | `POST /auth/login` · `POST /auth/logout` · `GET /me` |
-| 가입 화면 없음. 로컬에서 API로 가입한 뒤 기존 화면에서 로그인 | `POST /auth/signup` |
+| 가입 화면 없음. 계정 등록은 API로 호출 | `POST /auth/signup` |
 | `rpc('my_data')` | `GET /me` · `GET /photos` · `GET /corrections` · `GET /posts` |
 | `rpc('save_photos')` | `POST /photos/batch` |
 | `photos.delete().in(ids)` | `POST /photos/batch-delete` |
