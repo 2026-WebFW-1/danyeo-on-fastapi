@@ -4,6 +4,3 @@ __pycache__/
 .ruff_cache/
 
 .env
-
-# 개인 메모
-migrations/sql/
