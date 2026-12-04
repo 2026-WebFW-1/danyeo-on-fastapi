@@ -9,7 +9,7 @@
 | 지금 (`src/services/`) | 새 API |
 | --- | --- |
 | `auth.signInWithPassword` · `signOut` · `getSession` | `POST /auth/login` · `POST /auth/logout` · `GET /me` |
-| (가입은 데모 계정만 있어서 화면 없음) | `POST /auth/signup` |
+| 가입 화면 없음. 계정 등록은 API로 호출 | `POST /auth/signup` |
 | `rpc('my_data')` | `GET /me` · `GET /photos` · `GET /corrections` · `GET /posts` |
 | `rpc('save_photos')` | `POST /photos/batch` |
 | `photos.delete().in(ids)` | `POST /photos/batch-delete` |
@@ -27,7 +27,7 @@
 
 - 로그인하면 서버가 세션을 DB(`sessions`)에 만들고 `HttpOnly` · `SameSite=Lax` 쿠키로 세션 ID를 줍니다. 프런트 JS는 토큰을 만지지 않습니다.
 - 로그아웃은 **그 세션 하나만** 지웁니다. 데모 계정을 여러 사람이 같이 써서, 한 사람의 로그아웃이 남을 끊으면 안 됩니다(지금 `signOut({ scope: 'local' })`과 같은 동작).
-- 세션이 없거나 만료되면 모든 API가 `401`입니다. 프런트는 `401`을 받으면 로그아웃 상태로 바꿉니다. `onAuthStateChange` 구독은 없어집니다.
+- 세션이 없거나 만료되면 보호된 API는 `401 UNAUTHENTICATED`를 반환합니다. 가입과 로그인은 세션 없이 호출할 수 있습니다.
 - 쿠키 인증이라 이미지도 `<img src="/photos/p_1/image/thumb">`로 바로 받습니다. 서명 URL과 그 만료 처리가 필요 없습니다. 쿠키가 따라가려면 프런트와 서버가 같은 출처여야 합니다(아래 "주소 합치기").
 - JWT(access + refresh)는 쓰지 않습니다. 로그아웃한 토큰을 바로 무효로 만들려면 결국 서버에 목록을 둬야 하고, 그러면 세션과 같아집니다.
 
@@ -80,7 +80,7 @@ JSON은 camelCase(`takenAt`, `photoIds`)로, 지금 seed JSON · `my_data()`와 
 
 | 순서 | 리소스 | 문서 |
 | --- | --- | --- |
-| 1 | 인증 · 사용자 | `api/auth.md` |
+| 1 | 인증 · 사용자 | [인증 API](api/auth.md) |
 | 2 | 사진 | `api/photos.md` |
 | 3 | 이미지 | `api/images.md` |
 | 4 | 보정 | `api/corrections.md` |
