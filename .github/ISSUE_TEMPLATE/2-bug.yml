@@ -1,0 +1,56 @@
+name: 🐛 버그
+description: 의도와 다르게 동작하는 문제를 알릴 때 사용해요
+title: 'fix: '
+labels: ['fix']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제목은 `fix: 시각 없는 사진이 중복으로 처리되는 문제`처럼 작성해 주세요.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      options:
+        - 서버 공통 · 헬스 체크
+        - 사진 저장
+        - 임베딩 · 비슷한 사진
+        - 글
+        - DB · migration
+        - 배포 · CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 어떤 문제인가요?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법
+      description: 요청 예시(curl, JSON)나 실패하는 테스트를 순서대로 적어 주세요.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작
+      description: 기대한 상태 코드와 응답 본문을 적어 주세요.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 응답 · 서버 로그
+      description: 실제 응답과 서버 · DB 로그를 붙여 주세요. 비밀번호나 키는 지우고 붙여 주세요. (선택)

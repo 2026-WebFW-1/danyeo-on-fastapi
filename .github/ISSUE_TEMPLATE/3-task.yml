@@ -1,0 +1,37 @@
+name: 🛠 작업
+description: 리팩터링, 문서, 설정 등 기능·버그 외의 작업에 사용해요
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제목은 아래 타입 중 하나로 시작해 주세요.
+        `refactor: DB 연결을 연결 풀로 교체` · `docs: README 실행 방법 추가` · `chore: CI에 ruff 추가` · `test: 사진 저장 동시 요청 테스트 추가`
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: 작업 종류
+      options:
+        - refactor (동작은 그대로, 코드 구조 개선)
+        - style (코드 포맷만 변경)
+        - docs (문서)
+        - test (테스트)
+        - chore (패키지, 설정 등 기타)
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 작업 내용
+      description: 무엇을, 왜 하는지 적어 주세요.
+    validations:
+      required: true
+
+  - type: textarea
+    id: todo
+    attributes:
+      label: 할 일
+      value: |
+        - [ ]
+        - [ ]

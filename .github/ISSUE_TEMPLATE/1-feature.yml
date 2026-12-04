@@ -1,0 +1,48 @@
+name: ✨ 기능
+description: 새로운 기능을 추가할 때 사용해요
+title: 'feat: '
+labels: ['feat']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제목은 `feat: 사진 여러 장 저장 API 추가`처럼 작성해 주세요.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 영역
+      options:
+        - 서버 공통 · 헬스 체크
+        - 사진 저장
+        - 임베딩 · 비슷한 사진
+        - 글
+        - DB · migration
+        - 배포 · CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 기능 설명
+      description: 어떤 기능인지, 왜 필요한지 적어 주세요.
+    validations:
+      required: true
+
+  - type: textarea
+    id: todo
+    attributes:
+      label: 할 일
+      description: 작업을 작은 단위로 나눠 체크리스트로 적어 주세요.
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: 참고 자료
+      description: 관련 이슈, 논문, 참고 링크 등 (선택)

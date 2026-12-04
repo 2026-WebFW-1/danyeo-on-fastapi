@@ -1,0 +1,35 @@
+[project]
+name = "danyeo-on-fastapi"
+version = "0.1.0"
+description = "다녀온 사진 기능을 FastAPI + Postgres로 시험하는 서버"
+readme = "README.md"
+authors = [
+    { name = "titanfall", email = "qkrwogh7366@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi[standard]>=0.165.1",
+    "psycopg[binary]>=3.3.9",
+    "pydantic-settings>=2.16.4",
+]
+
+[tool.fastapi]
+entrypoint = "app.main:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["db: docker compose의 Postgres가 떠 있어야 하는 테스트"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

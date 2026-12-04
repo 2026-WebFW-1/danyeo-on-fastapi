@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📖 Git 규칙
+    url: https://github.com/2026-WebFW-1/danyeo-on/blob/main/docs/GIT_CONVENTION.md
+    about: 이슈 · 브랜치 · 커밋 · PR 규칙은 danyeo-on과 같아요
