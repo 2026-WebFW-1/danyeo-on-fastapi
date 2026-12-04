@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# 같은 브랜치에 새 커밋이 올라오면 이전 실행은 취소해요
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint · Migration · Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      db:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: danyeo-on
+          POSTGRES_PASSWORD: danyeo-on
+          POSTGRES_DB: danyeo-on
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U danyeo-on -d danyeo-on"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://danyeo-on:danyeo-on@localhost:5432/danyeo-on
+
+    steps:
+      - name: 코드 가져오기
+        uses: actions/checkout@v7
+
+      # Python 버전은 .python-version을 읽어요
+      - name: uv 설치
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: 패키지 설치
+        run: uv sync --locked
+
+      - name: 린트
+        run: uv run ruff check .
+
+      - name: 포맷 확인
+        run: uv run ruff format --check .
+
+      - name: migration 적용
+        run: uv run python -m scripts.migrate
+
+      - name: 테스트
+        run: uv run pytest
