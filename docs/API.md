@@ -1,0 +1,95 @@
+# API 설계
+
+이 서버가 danyeo-on-be(Supabase)의 인증 · 데이터 · 사진 파일을 모두 대신합니다. 출발점은 danyeo-on 프런트가 지금 실제로 부르는 것(`src/services/`)이고, Supabase 모양을 그대로 옮기지 않고 리소스별 REST로 다시 나눴습니다.
+
+판단 기준은 하나입니다. **프런트가 들고 있는 서버 데이터의 복사본을, 적은 요청으로 틀리지 않게 맞출 수 있는가.** 아래 규칙은 모두 이 기준에서 나왔습니다.
+
+## 프런트 호출 → 새 엔드포인트
+
+| 지금 (`src/services/`) | 새 API |
+| --- | --- |
+| `auth.signInWithPassword` · `signOut` · `getSession` | `POST /auth/login` · `POST /auth/logout` · `GET /me` |
+| (가입은 데모 계정만 있어서 화면 없음) | `POST /auth/signup` |
+| `rpc('my_data')` | `GET /me` · `GET /photos` · `GET /corrections` · `GET /posts` |
+| `rpc('save_photos')` | `POST /photos/batch` |
+| `photos.delete().in(ids)` | `POST /photos/batch-delete` |
+| `storage.upload` · `createSignedUrl` · `list` · `remove` | `PUT` · `GET /photos/{id}/image/{size}` (목록은 `GET /photos`의 `images`, 삭제는 사진과 함께) |
+| `rpc('add_correction')` | `PUT /corrections/{id}` |
+| `corrections.delete()` | `DELETE /corrections/{id}` |
+| `correction_photos.update()` | `POST /corrections/{id}/move-photo` |
+| `rpc('save_post')` · `posts.delete()` | `PUT /posts/{id}` · `DELETE /posts/{id}` |
+| `photo_notes.select().in(ids)` (100개씩 나눠 요청) | `GET /photo-notes` |
+| `journeys` 읽기 · 쓰기 | `GET /journey` · `PUT /journey` |
+
+## 공통 규칙
+
+### 인증: 세션 쿠키
+
+- 로그인하면 서버가 세션을 DB(`sessions`)에 만들고 `HttpOnly` · `SameSite=Lax` 쿠키로 세션 ID를 줍니다. 프런트 JS는 토큰을 만지지 않습니다.
+- 로그아웃은 **그 세션 하나만** 지웁니다. 데모 계정을 여러 사람이 같이 써서, 한 사람의 로그아웃이 남을 끊으면 안 됩니다(지금 `signOut({ scope: 'local' })`과 같은 동작).
+- 세션이 없거나 만료되면 모든 API가 `401`입니다. 프런트는 `401`을 받으면 로그아웃 상태로 바꿉니다. `onAuthStateChange` 구독은 없어집니다.
+- 쿠키 인증이라 이미지도 `<img src="/photos/p_1/image/thumb">`로 바로 받습니다. 서명 URL과 그 만료 처리가 필요 없습니다. 쿠키가 따라가려면 프런트와 서버가 같은 출처여야 합니다(아래 "주소 합치기").
+- JWT(access + refresh)는 쓰지 않습니다. 로그아웃한 토큰을 바로 무효로 만들려면 결국 서버에 목록을 둬야 하고, 그러면 세션과 같아집니다.
+
+### 데이터는 항상 로그인한 사람 것만
+
+- 모든 리소스 경로는 세션의 사용자 범위 안에서만 찾습니다. 남의 리소스는 **`404`** 입니다. `403`은 "그 ID가 있다"는 사실을 알려 줍니다.
+- 사진 · 보정 · 글 ID는 지금처럼 **프런트가 만듭니다**(`p_c2a066`). 사진을 브라우저에서 먼저 읽고 나중에 올리므로, 서버가 ID를 새로 매기면 보정 · 글이 가리키는 ID가 어긋납니다.
+- 그래서 테이블의 키는 `(owner_id, id)`입니다. danyeo-on-be처럼 `id` 하나가 전체에서 유일하면, 다른 사람이 같은 ID를 먼저 쓴 경우 `409`가 나면서 남의 ID가 있다는 걸 알려 주게 됩니다.
+
+### 만들기는 `PUT /{리소스}/{id}`: 다시 보내도 결과가 같다
+
+- ID를 프런트가 정하므로 만들기도 `PUT`입니다. 응답을 못 받았으면 프런트는 **같은 요청을 그대로 다시 보내면** 됩니다.
+- 같은 ID에 같은 내용이 이미 있으면 `200`과 저장된 리소스, 새로 만들었으면 `201`과 저장된 리소스입니다.
+- 같은 ID에 다른 내용이 있으면 `409`입니다(보정은 고칠 수 없는 기록이라서). 글은 고칠 수 있어서 아래 버전 규칙을 따릅니다.
+
+### 쓰기 응답에는 저장된 결과를 담는다
+
+`createdAt` · `updatedAt` · `version`처럼 서버가 정하는 값이 있으니, 쓰기는 저장된 리소스를 돌려줍니다. 프런트는 목록을 다시 받지 않고 그 결과로 캐시를 고칩니다. 지금 `save_post`는 아무것도 돌려주지 않아서, 프런트가 `updatedAt`을 알려면 `my_data`를 다시 불러야 합니다.
+
+### 동시 수정: `version` + `If-Match`
+
+- 고칠 수 있는 리소스(글, Journey)는 정수 `version`을 갖고, 응답 헤더 `ETag: "3"`으로도 줍니다.
+- 고칠 때는 `If-Match: "3"`을 보냅니다. 그 사이에 누가 고쳐서 버전이 다르면 `412`와 지금 저장된 리소스를 돌려줍니다. 프런트는 덮어쓸지 다시 불러올지 고릅니다.
+- 처음 만들 때는 `If-None-Match: *`를 보냅니다. 이미 있으면 `412`입니다.
+- `If-Match` 없이 고치려 하면 `428`입니다. 두 탭에서 고친 글이 조용히 덮어써지는 일(지금 `save_post`)을 막습니다.
+
+### 목록 다시 받기: `ETag` → `304`
+
+`GET /photos` · `/corrections` · `/posts` · `/photo-notes`는 응답에 `ETag`를 붙입니다. 프런트가 `If-None-Match`로 보내면, 바뀐 게 없을 때 본문 없이 `304`입니다. 화면을 오갈 때마다 다시 받아도 비용이 작아서, 지금 `myPhotosService`처럼 "계정마다 한 번만 읽고 기억"하는 코드가 단순해집니다.
+
+목록에 페이지 나누기는 두지 않습니다. Journey 계산이 사진과 보정 **전부**를 한 번에 쓰기 때문입니다. 한 사람의 사진이 수만 장이 되면 다시 봅니다.
+
+### 에러 본문
+
+```json
+{ "code": "PHOTO_NOT_FOUND", "message": "사진을 찾을 수 없어요" }
+```
+
+- 프런트 서비스가 이미 쓰는 `{ status, code, message }`에서 `status`는 HTTP 상태로 옮겼습니다.
+- `code`는 대문자 스네이크 케이스이고, 화면 분기는 `message`가 아니라 `code`로 합니다.
+- 요청 형식 오류는 `422`, `code: "VALIDATION_FAILED"`이고 `errors`에 칸별 이유가 붙습니다.
+
+### 이름
+
+JSON은 camelCase(`takenAt`, `photoIds`)로, 지금 seed JSON · `my_data()`와 같습니다. 시각은 ISO 8601이고, 서버가 정하는 시각(`createdAt` 등)은 시간대가 붙습니다(`2026-12-04T09:31:24Z`). 사진의 `takenAt`만 시간대 없는 현지 시각입니다.
+
+## 리소스별 상세 설계
+
+엔드포인트마다 프런트 사용처, 요청 · 응답 칸과 그 칸을 받는(또는 받지 않는) 이유, 에러, 상태 맞추기, 그 API에서 버린 안, 테스트를 `api/<리소스>.md`에 적습니다. 리소스 하나씩 설계 · 구현을 끝내고 다음으로 갑니다. 위 대응표의 엔드포인트는 그 과정에서 바뀔 수 있습니다.
+
+| 순서 | 리소스 | 문서 |
+| --- | --- | --- |
+| 1 | 인증 · 사용자 | `api/auth.md` |
+| 2 | 사진 | `api/photos.md` |
+| 3 | 이미지 | `api/images.md` |
+| 4 | 보정 | `api/corrections.md` |
+| 5 | 글 | `api/posts.md` |
+| 6 | 사진별 글 | `api/photo-notes.md` |
+| 7 | Journey | `api/journey.md` |
+
+라이브러리 선택과 안 쓴 이유는 [stack/](stack/README.md)에, 작업 절차는 [guide/](guide/)에 있습니다.
+
+## 정하지 못한 것
+
+- **주소 합치기:** 프런트(`localhost:5173`)와 서버(`localhost:8000`)는 포트가 달라 출처가 다릅니다. Vite 개발 서버의 `proxy`로 `/api`를 이 서버에 넘겨 같은 출처로 만들면 CORS 설정이 필요 없고 `<img src>`도 상대 경로로 됩니다. 이 경우 모든 경로 앞에 `/api`가 붙습니다. 배포 구성은 그때 다시 봅니다.
