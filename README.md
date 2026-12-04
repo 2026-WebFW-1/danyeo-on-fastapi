@@ -22,7 +22,6 @@ uv run fastapi dev       # http://localhost:8000/docs
 - **DB만 컨테이너로 띄우고 FastAPI는 로컬에서 실행한다.** 코드를 고치면 바로 다시 로드되고 디버거를 붙이기 쉽습니다. FastAPI 컨테이너는 배포 단계에서 추가합니다.
 - **ORM 없이 SQL을 직접 쓴다** (`psycopg` 3). 멱등 저장(`on conflict`)과 `pgvector` 쿼리가 코드에 그대로 보이게 하려는 것입니다.
 - **Python은 3.13으로 고정한다.** PyTorch 같은 무거운 패키지는 최신 Python용 빌드가 늦게 나오는 경우가 많습니다.
-- **같은 사진은 파일 내용 해시 `(owner_id, content_hash)`로 판단한다.** danyeo-on-be의 `(owner_id, file_name, taken_at)` + `nulls not distinct`는 촬영 시각이 없고 파일명이 같은 다른 사진(`image.jpg` 두 장)을 같은 사진으로 보고 건너뜁니다.
 - **`docker-entrypoint-initdb.d`로 스키마를 넣지 않는다.** 볼륨이 비어 있을 때만 실행되어 두 번째 migration부터 적용되지 않습니다.
 
 브랜치 · 커밋 · PR 규칙은 [danyeo-on Git 규칙](https://github.com/2026-WebFW-1/danyeo-on/blob/main/docs/GIT_CONVENTION.md)을 따릅니다.
