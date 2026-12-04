@@ -14,7 +14,6 @@
 | `scripts/migrate.py` | migration 적용 스크립트 |
 | `tests/` | pytest |
 | `docs/` | 설계 문서 |
-| `notes/<이슈번호>/` | 이슈마다 검토한 대안과 정한 이유 |
 | `compose.yaml` | 개발용 Postgres(pgvector 포함). FastAPI는 로컬에서 실행 |
 
 ## 처음 실행하기
@@ -87,4 +86,4 @@ docker compose down -v     # 데이터까지 지움. 다시 띄운 뒤 4번부�
 
 ## 작업 규칙
 
-브랜치 · 커밋 · PR은 [danyeo-on Git 규칙](https://github.com/2026-WebFW-1/danyeo-on/blob/main/docs/GIT_CONVENTION.md)을 따르고 Squash merge합니다. PR 하나는 400~500줄 안으로 나눕니다. 설계를 정하면 검토한 대안과 이유를 `notes/<이슈번호>/discussion.md`에 남깁니다.
+브랜치 · 커밋 · PR은 [danyeo-on Git 규칙](https://github.com/2026-WebFW-1/danyeo-on/blob/main/docs/GIT_CONVENTION.md)을 따르고 Squash merge합니다. PR 하나는 400~500줄 안으로 나눕니다.

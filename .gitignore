@@ -7,3 +7,6 @@ __pycache__/
 
 # 개인 메모
 migrations/sql/
+
+# 개인 결정 기록
+/notes/
