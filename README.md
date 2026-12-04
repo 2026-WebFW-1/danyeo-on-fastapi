@@ -2,7 +2,7 @@
 
 [danyeo-on](https://github.com/2026-WebFW-1/danyeo-on) 프런트가 쓰는 백엔드(인증 · 사진과 보정 · 글 · 사진 파일)를 Supabase([danyeo-on-be](https://github.com/2026-WebFW-1/danyeo-on-be)) 대신 FastAPI + Postgres로 직접 만들고 운영해 보는 저장소입니다. 목표는 둘입니다.
 
-- 프런트가 상태를 맞추기 쉬운 API를 설계하고 구현하기 → [API 설계](docs/API.md)
+- 프런트가 상태를 맞추기 쉬운 API를 설계하고 구현하기 → [API 공통 규칙](docs/API.md)
 - 나중에 Supabase로 하기 어려운 것(이미지 임베딩, 비슷한 사진 찾기)을 붙이기
 
 ## 구조
@@ -13,7 +13,7 @@
 | `migrations/` | 스키마 변경 SQL. 파일 이름순으로 적용 |
 | `scripts/migrate.py` | migration 적용 스크립트 |
 | `tests/` | pytest |
-| `docs/` | 설계 문서 |
+| `docs/` | 설계 문서. 무엇을 찾는지에 따라 볼 곳은 [docs/README.md](docs/README.md) |
 | `compose.yaml` | 개발용 Postgres(pgvector 포함). FastAPI는 로컬에서 실행 |
 
 ## 처음 실행하기

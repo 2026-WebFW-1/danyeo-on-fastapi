@@ -76,17 +76,19 @@ JSON은 camelCase(`takenAt`, `photoIds`)로, 지금 seed JSON · `my_data()`와 
 
 ## 리소스별 상세 설계
 
-엔드포인트마다 프런트 사용처, 요청 · 응답, 에러, 상태 맞추기, 테스트를 정한 문서는 리소스 하나씩 `docs/api/<리소스>.md`로 추가합니다. 위 대응표의 엔드포인트는 그 과정에서 바뀔 수 있습니다.
+엔드포인트마다 프런트 사용처, 요청 · 응답 칸과 그 칸을 받는(또는 받지 않는) 이유, 에러, 상태 맞추기, 그 API에서 버린 안, 테스트를 `api/<리소스>.md`에 적습니다. 리소스 하나씩 설계 · 구현을 끝내고 다음으로 갑니다. 위 대응표의 엔드포인트는 그 과정에서 바뀔 수 있습니다.
 
 | 순서 | 리소스 | 문서 |
 | --- | --- | --- |
-| 1 | 인증 · 사용자 | `docs/api/auth.md` |
-| 2 | 사진 | `docs/api/photos.md` |
-| 3 | 이미지 | `docs/api/images.md` |
-| 4 | 보정 | `docs/api/corrections.md` |
-| 5 | 글 | `docs/api/posts.md` |
-| 6 | 사진별 글 | `docs/api/photo-notes.md` |
-| 7 | Journey | `docs/api/journey.md` |
+| 1 | 인증 · 사용자 | `api/auth.md` |
+| 2 | 사진 | `api/photos.md` |
+| 3 | 이미지 | `api/images.md` |
+| 4 | 보정 | `api/corrections.md` |
+| 5 | 글 | `api/posts.md` |
+| 6 | 사진별 글 | `api/photo-notes.md` |
+| 7 | Journey | `api/journey.md` |
+
+라이브러리 선택과 안 쓴 이유는 [stack/](stack/README.md)에, 작업 절차는 [guide/](guide/)에 있습니다.
 
 ## 정하지 못한 것
 
