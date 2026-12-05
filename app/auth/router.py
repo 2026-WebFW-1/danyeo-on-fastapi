@@ -7,7 +7,7 @@ from uuid import UUID
 import psycopg
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyCookie
 from psycopg.rows import dict_row
@@ -145,6 +145,48 @@ def login(payload: LoginInput, request: Request, response: Response) -> AuthUser
     )
     response.headers["Cache-Control"] = "no-store"
     return AuthUser.from_account(user)
+
+
+@router.post(
+    "/auth/logout",
+    summary="현재 브라우저 세션 종료",
+    status_code=204,
+    responses={
+        204: {"description": "현재 세션이 종료됐거나 이미 만료되었습니다."},
+        403: {"model": ErrorBody, "description": "다른 출처의 브라우저 요청"},
+        409: {"model": ErrorBody, "description": "요청을 시작한 계정과 현재 세션의 계정이 다름"},
+        422: {"model": ValidationErrorBody, "description": "계정 ID 형식 오류"},
+        500: {"model": ErrorBody, "description": "서버 처리 실패"},
+        503: {"model": ErrorBody, "description": "DB 연결 또는 쓰기 불가"},
+    },
+)
+def logout(
+    request: Request,
+    token: Annotated[str | None, Depends(session_cookie)],
+    expected_user_id: Annotated[UUID | None, Header(alias="X-User-Id")] = None,
+) -> Response:
+    if different_origin(request):
+        return JSONResponse(
+            {"code": "ORIGIN_MISMATCH", "message": "이 주소에서는 로그아웃할 수 없어요."},
+            status_code=403,
+        )
+
+    if token:
+        token_hash = session_token_hash(token)
+        with psycopg.connect(settings.database_url, connect_timeout=3) as conn:
+            session = conn.execute(
+                "select user_id from sessions where token_hash = %s and expires_at > now()",
+                (token_hash,),
+            ).fetchone()
+            if session:
+                if expected_user_id is not None and session[0] != expected_user_id:
+                    return JSONResponse(
+                        {"code": "SESSION_USER_CHANGED", "message": "로그인한 계정이 바뀌었어요."},
+                        status_code=409,
+                    )
+                conn.execute("delete from sessions where token_hash = %s", (token_hash,))
+
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.get(
