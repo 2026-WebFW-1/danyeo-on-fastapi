@@ -1,4 +1,3 @@
-import hashlib
 import secrets
 from datetime import timedelta
 from typing import Annotated
@@ -7,20 +6,24 @@ from uuid import UUID
 import psycopg
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Header, Request, Response
 from fastapi.responses import JSONResponse
-from fastapi.security import APIKeyCookie
 from psycopg.rows import dict_row
 from pydantic import BaseModel, EmailStr, Field, SecretStr
 
+from app.auth.session import (
+    SESSION_COOKIE,
+    SessionToken,
+    session_account,
+    session_token_hash,
+    unauthenticated,
+)
 from app.config import settings
 from app.errors import ErrorBody, ValidationErrorBody
 
 router = APIRouter(tags=["인증"])
 hasher = PasswordHasher()
 unknown_account_hash = hasher.hash(secrets.token_urlsafe(32))
-SESSION_COOKIE = "session"
-session_cookie = APIKeyCookie(name=SESSION_COOKIE, auto_error=False)
 
 
 class SignupInput(BaseModel):
@@ -41,10 +44,6 @@ class AuthUser(BaseModel):
     @classmethod
     def from_account(cls, account: dict) -> "AuthUser":
         return cls(id=account["id"], name=account["name"] or account["email"].split("@", 1)[0])
-
-
-def session_token_hash(token: str) -> bytes:
-    return hashlib.sha256(token.encode()).digest()
 
 
 def different_origin(request: Request) -> bool:
@@ -162,7 +161,7 @@ def login(payload: LoginInput, request: Request, response: Response) -> AuthUser
 )
 def logout(
     request: Request,
-    token: Annotated[str | None, Depends(session_cookie)],
+    token: SessionToken,
     expected_user_id: Annotated[UUID | None, Header(alias="X-User-Id")] = None,
 ) -> Response:
     if different_origin(request):
@@ -199,27 +198,14 @@ def logout(
         503: {"model": ErrorBody, "description": "세션 저장소 연결 불가"},
     },
 )
-def me(
-    response: Response, token: Annotated[str | None, Depends(session_cookie)]
-) -> AuthUser | JSONResponse:
+def me(response: Response, token: SessionToken) -> AuthUser | JSONResponse:
     if token:
         with psycopg.connect(
             settings.database_url, connect_timeout=3, row_factory=dict_row
         ) as conn:
-            user = conn.execute(
-                """
-                select u.id, u.name, u.email
-                from sessions s join users u on u.id = s.user_id
-                where s.token_hash = %s and s.expires_at > now()
-                """,
-                (session_token_hash(token),),
-            ).fetchone()
+            user = session_account(conn, token)
         if user is not None:
             response.headers["Cache-Control"] = "no-store"
             return AuthUser.from_account(user)
 
-    return JSONResponse(
-        {"code": "UNAUTHENTICATED", "message": "로그인이 필요해요."},
-        status_code=401,
-        headers={"Cache-Control": "no-store"},
-    )
+    return unauthenticated()

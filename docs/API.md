@@ -81,7 +81,7 @@ JSON은 camelCase(`takenAt`, `photoIds`)로, 지금 seed JSON · `my_data()`와 
 | 순서 | 리소스 | 문서 |
 | --- | --- | --- |
 | 1 | 인증 · 사용자 | [인증 API](api/auth.md) |
-| 2 | 사진 | `api/photos.md` |
+| 2 | 사진 | [사진 목록](api/photos.md) |
 | 3 | 이미지 | `api/images.md` |
 | 4 | 보정 | `api/corrections.md` |
 | 5 | 글 | `api/posts.md` |
