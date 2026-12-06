@@ -50,6 +50,9 @@ jobs:
       - name: 린트
         run: uv run ruff check .
 
+      - name: 함수와 사진 반복 변수 이름 검사
+        run: uv run python -m scripts.check_function_names
+
       - name: 포맷 확인
         run: uv run ruff format --check .
 
