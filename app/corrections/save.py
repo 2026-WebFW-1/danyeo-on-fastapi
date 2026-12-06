@@ -13,7 +13,7 @@ def save_correction(
 ) -> tuple[Correction, bool]:
     fields = payload.model_dump(by_alias=True)
     photo_ids = payload.target_photo_ids
-    repository.lock_owner_for_correction_save()
+    repository.lock_owner_for_correction_write()
     previous = repository.select_by_request_id_for_key_share(request_id)
     original = previous["original_photo_ids"]
     if previous["id"] is not None:

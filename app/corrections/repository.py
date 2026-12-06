@@ -26,9 +26,14 @@ class CorrectionRepository:
             (self.owner,),
         ).fetchall()
 
-    def lock_owner_for_correction_save(self):
+    def lock_owner_for_correction_write(self):
         self.connection.execute(
             "select id from users where id = %s for no key update", (self.owner,)
+        )
+
+    def delete_by_correction_id(self, correction_id: str) -> None:
+        self.connection.execute(
+            "delete from corrections where owner_id = %s and id = %s", (self.owner, correction_id)
         )
 
     def select_by_request_id_for_key_share(self, request_id):

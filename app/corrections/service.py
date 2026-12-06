@@ -30,3 +30,8 @@ def list_corrections(repository: CorrectionRepository) -> list[Correction]:
     return [
         correction_from_row(row) for row in repository.list_owner_corrections_in_application_order()
     ]
+
+
+def delete_correction(repository: CorrectionRepository, correction_id: str) -> None:
+    repository.lock_owner_for_correction_write()
+    repository.delete_by_correction_id(correction_id)
