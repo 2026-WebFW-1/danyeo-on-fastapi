@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum, auto
 
+from app.photos.dto import PhotoListing
 from app.photos.repository import PhotoRepository
 
 
@@ -15,6 +16,9 @@ class DeleteResult(Enum):
 @dataclass(frozen=True)
 class PhotoService:
     repository: PhotoRepository
+
+    def list_photos(self) -> PhotoListing:
+        return PhotoListing(self.repository.owner, self.repository.list_owner_photos())
 
     def delete_photo(self, photo_id: str, uploaded_at: datetime | None) -> DeleteResult:
         self.repository.lock_owner_for_photo_write()
