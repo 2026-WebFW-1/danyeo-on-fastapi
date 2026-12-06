@@ -1,10 +1,9 @@
 from dataclasses import dataclass
-from datetime import datetime
 from uuid import UUID
 
 from psycopg import Connection
 
-from app.photos.dto import PhotoDTO, PhotoToSave, UploadCandidate
+from app.photos.dto import PhotoDTO, PhotoToSave, RegisteredPhotoFile, UploadCandidate
 
 
 @dataclass(frozen=True)
@@ -12,24 +11,36 @@ class PhotoRepository:
     connection: Connection
     owner: UUID
 
-    def has_registered_image(self, photo_id: str, size: str) -> bool:
-        registered_image = self.connection.execute(
-            "select 1 from photo_images where owner_id = %s and photo_id = %s and size = %s",
+    def find_image_object_key(self, photo_id: str, size: str) -> str | None:
+        image = self.connection.execute(
+            """select coalesce(object_key, owner_id || '/' || size || '/' || photo_id || '.webp')
+                      as object_key from photo_images
+               where owner_id = %s and photo_id = %s and size = %s""",
             (self.owner, photo_id, size),
         ).fetchone()
-        return registered_image is not None
+        return image["object_key"] if image else None
+
+    def register_image_object(self, photo_id: str, size: str, object_key: str) -> None:
+        self.connection.execute(
+            """insert into photo_images(owner_id, photo_id, size, object_key)
+               values (%s,%s,%s,%s) on conflict (owner_id, photo_id, size)
+               do update set object_key = excluded.object_key""",
+            (self.owner, photo_id, size, object_key),
+        )
 
     def lock_owner_for_photo_write(self) -> None:
         self.connection.execute(
             "select id from users where id = %s for no key update", (self.owner,)
         )
 
-    def select_uploaded_at_for_update(self, photo_id: str) -> datetime | None:
-        row = self.connection.execute(
-            "select uploaded_at from photos where owner_id = %s and id = %s for update",
+    def select_uploaded_at_and_file_key_for_update(
+        self, photo_id: str
+    ) -> RegisteredPhotoFile | None:
+        photo = self.connection.execute(
+            "select uploaded_at, file_key from photos where owner_id = %s and id = %s for update",
             (self.owner, photo_id),
         ).fetchone()
-        return row["uploaded_at"] if row else None
+        return RegisteredPhotoFile(**photo) if photo else None
 
     def delete_by_photo_id(self, photo_id: str) -> bool:
         result = self.connection.execute(
@@ -64,6 +75,7 @@ class PhotoRepository:
         rows = self.connection.execute(
             """
             select photo.id, file_name, taken_at, utc_offset, lat, lng, file_key, created_by_upload,
+                   uploaded_at,
                    array(select size from photo_images as image
                          where (image.owner_id, image.photo_id) = (photo.owner_id, photo.id)
                    ) as sizes
@@ -81,9 +93,9 @@ class PhotoRepository:
             cursor.executemany(
                 """
                 insert into photos(owner_id, id, file_name, taken_at, utc_offset, lat, lng,
-                                   file_key, created_by_upload)
+                                   file_key, created_by_upload, uploaded_at)
                 values (%(owner_id)s,%(id)s,%(file_name)s,%(taken_at)s,%(utc_offset)s,%(lat)s,
-                        %(lng)s,%(file_key)s,%(created_by_upload)s)
+                        %(lng)s,%(file_key)s,%(created_by_upload)s,%(uploaded_at)s)
                 """,
                 [vars(photo) | {"owner_id": self.owner} for photo in new_photos],
             )

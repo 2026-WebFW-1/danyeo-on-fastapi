@@ -95,6 +95,7 @@ class StoredPhoto(BaseModel):
     inputId: str
     status: Literal["created", "existing"]
     photoId: str
+    uploadedAt: AwareDatetime
     missingSizes: list[Literal["full", "thumb"]]
 
     @classmethod
@@ -103,6 +104,7 @@ class StoredPhoto(BaseModel):
             inputId=photo.input_id,
             status=photo.status,
             photoId=photo.photo_id,
+            uploadedAt=photo.uploaded_at,
             missingSizes=list(photo.missing_sizes),
         )
 

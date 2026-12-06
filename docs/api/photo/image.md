@@ -32,7 +32,7 @@ sequenceDiagram
 
 서버의 `.env`에 `PHOTO_S3_ENDPOINT`로 기존 비공개 `photos` 버킷의 S3 호환 엔드포인트를 지정한다. 리전과 읽기 자격 증명은 boto3가 서버 프로세스 환경에서 읽는다. 서버를 실행할 셸에 `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`를 설정한다. [Supabase S3 설정](https://supabase.com/docs/guides/storage/s3/authentication)
 
-계정·사진 ID·크기 등록이 있으면 기존 객체 키 `{계정 UUID}/{size}/{사진 ID}.webp`를 읽는다. 파일을 새 디스크나 DB에 복제하지 않고 같은 버킷을 연결할 수 있다. 등록과 객체가 모두 있어야 표시한다. 기존 공개 사진(`public:`)과 데모 사진(`demo:`)은 프런트가 원래 키로 주소와 출처를 찾는다.
+계정·사진 ID·크기 등록에 저장된 객체 키를 읽는다. 키가 비어 있는 과거 등록은 `{계정 UUID}/{size}/{사진 ID}.webp`를 읽는다. 등록과 객체가 모두 있어야 표시한다. 기존 공개 사진(`public:`)과 데모 사진(`demo:`)은 프런트가 원래 키로 주소와 출처를 찾는다. [이미지 업로드](upload.md)
 
 ## 오류와 복구
 
