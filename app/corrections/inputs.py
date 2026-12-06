@@ -77,3 +77,20 @@ type CorrectionInput = Annotated[
     | PlaceInput,
     Field(discriminator="type"),
 ]
+
+
+class AnchorMoveInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_photo_ids: list[ResourceId] = Field(alias="expectedPhotoIds", min_length=1)
+    from_photo_id: ResourceId = Field(alias="fromPhotoId")
+    to_photo_id: ResourceId = Field(alias="toPhotoId")
+
+    @model_validator(mode="after")
+    def validate_source_and_destination(self) -> Self:
+        if len(set(self.expected_photo_ids)) != len(self.expected_photo_ids):
+            raise ValueError("화면의 기준 사진 목록에 중복이 있어요.")
+        if self.from_photo_id not in self.expected_photo_ids:
+            raise ValueError("출발 사진이 화면의 기준 사진 목록에 없어요.")
+        if self.from_photo_id == self.to_photo_id:
+            raise ValueError("출발 사진과 도착 사진이 같아요.")
+        return self
