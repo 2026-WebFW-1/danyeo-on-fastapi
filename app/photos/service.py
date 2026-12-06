@@ -24,6 +24,11 @@ class DeleteResult(Enum):
 class PhotoService:
     repository: PhotoRepository
 
+    def find_image_object_key(self, photo_id: str, size: str) -> str | None:
+        if self.repository.has_registered_image(photo_id, size):
+            return f"{self.repository.owner}/{size}/{photo_id}.webp"
+        return None
+
     def list_photos(self) -> PhotoListing:
         return PhotoListing(self.repository.owner, self.repository.list_owner_photos())
 
