@@ -42,28 +42,30 @@ class PhotoService:
         self, photos: tuple[PhotoToSave, ...], upload_id: UUID | None
     ) -> list[StoredPhotoDTO | ConflictingPhotoDTO]:
         self.repository.lock_owner_for_photo_write()
-        by_id = {}
-        by_file = {}
+        candidates_by_id = {}
+        candidates_by_file_and_time = {}
         # 후보는 등록 순서다. 같은 파일의 과거 중복 행에서는 첫 사진을 사용한다.
-        for candidate in self.repository.find_existing_photos_for_upload(photos):
-            by_id[candidate.id] = candidate
-            by_file.setdefault((candidate.file_name, candidate.taken_at), candidate)
+        for candidate in self.repository.find_candidates_by_id_or_file_name(photos):
+            candidates_by_id[candidate.id] = candidate
+            candidates_by_file_and_time.setdefault(
+                (candidate.file_name, candidate.taken_at), candidate
+            )
 
-        inserts = []
-        recovered = {}
-        results = []
+        new_photos = []
+        file_keys_to_fill = {}
+        save_results = []
         owner = self.repository.owner
         for photo in photos:
-            key = (photo.file_name, photo.taken_at)
-            candidate = by_id.get(photo.id)
+            file_and_time = (photo.file_name, photo.taken_at)
+            candidate = candidates_by_id.get(photo.id)
             if candidate and not candidate.matches_metadata(photo):
-                results.append(ConflictingPhotoDTO(input_id=photo.id))
+                save_results.append(ConflictingPhotoDTO(input_id=photo.id))
                 continue
-            candidate = candidate or by_file.get(key)
-            stored_id = candidate.id if candidate else photo.id
-            upload_key = f"photos:{owner}/{stored_id}"
+            candidate = candidate or candidates_by_file_and_time.get(file_and_time)
+            stored_photo_id = candidate.id if candidate else photo.id
+            upload_file_key = f"photos:{owner}/{stored_photo_id}"
             if candidate is None:
-                created = True
+                created_by_this_upload = True
                 candidate = UploadCandidate(
                     id=photo.id,
                     file_name=photo.file_name,
@@ -71,33 +73,33 @@ class PhotoService:
                     utc_offset=photo.utc_offset,
                     lat=photo.lat,
                     lng=photo.lng,
-                    file_key=upload_key if photo.has_image else None,
+                    file_key=upload_file_key if photo.has_image else None,
                     created_by_upload=upload_id,
                     sizes=[],
                 )
-                by_id[photo.id] = by_file[key] = candidate
-                inserts.append(candidate)
+                candidates_by_id[photo.id] = candidates_by_file_and_time[file_and_time] = candidate
+                new_photos.append(candidate)
             else:
-                created = (
+                created_by_this_upload = (
                     upload_id is not None
                     and candidate.created_by_upload == upload_id
                     and candidate.id == photo.id
                 )
 
             if photo.has_image and candidate.file_key is None:
-                candidate.file_key = upload_key
-                recovered[candidate.id] = upload_key
-            can_upload = photo.has_image and candidate.file_key == upload_key
-            missing = [
+                candidate.file_key = upload_file_key
+                file_keys_to_fill[candidate.id] = upload_file_key
+            can_upload = photo.has_image and candidate.file_key == upload_file_key
+            missing_sizes = [
                 size for size in ("full", "thumb") if can_upload and size not in candidate.sizes
             ]
-            results.append(
+            save_results.append(
                 StoredPhotoDTO(
                     input_id=photo.id,
-                    status="created" if created else "existing",
+                    status="created" if created_by_this_upload else "existing",
                     photo_id=candidate.id,
-                    missing_sizes=tuple(missing),
+                    missing_sizes=tuple(missing_sizes),
                 )
             )
-        self.repository.insert_photos_and_restore_file_keys(inserts, recovered)
-        return results
+        self.repository.insert_photos_and_fill_missing_file_keys(new_photos, file_keys_to_fill)
+        return save_results

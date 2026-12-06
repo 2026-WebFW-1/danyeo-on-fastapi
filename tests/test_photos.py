@@ -52,7 +52,7 @@ def test_사진과_이미지_상태를_한번에_읽고_연결을_닫은_뒤_응
 def test_저장_요청을_DTO로_넘기고_커밋한_뒤_항목별_응답을_만든다(account):
     _, owner = account()
     payload = CreatePhotoRequest.model_validate({"photos": [{"id": "p", "fileName": "한글.jpg"}]})
-    photos = payload.to_dtos()
+    photos = payload.to_save_inputs()
     assert is_dataclass(photos[0])
 
     with psycopg.connect(settings.database_url, row_factory=dict_row) as conn:
@@ -376,19 +376,20 @@ def test_혼합_저장과_응답_유실_재시도에서_신규_수와_원래_ID�
         {"inputId": "another", "status": "existing", "photoId": "new", "missingSizes": ["full"]},
     ]
     assert other_upload.json()[0]["status"] == "existing"
-    assert {p["id"] for p in client.get("/photos").json()} == {"older", "newer", "used", "new"}
+    stored_ids = {photo["id"] for photo in client.get("/photos").json()}
+    assert stored_ids == {"older", "newer", "used", "new"}
 
 
 @pytest.mark.db
 def test_다른_계정과_시각은_별개이고_동시_저장의_신규는_한_장이다(account):
     # given
-    a, _ = account()
-    b, _ = account()
+    client, _ = account()
+    other_client, _ = account()
     gate = Barrier(2)
 
     def save(photo_id):
         gate.wait(timeout=10)
-        result = a.post("/photos", json={"photos": [{"id": photo_id, "fileName": "밤.jpg"}]})
+        result = client.post("/photos", json={"photos": [{"id": photo_id, "fileName": "밤.jpg"}]})
         assert result.status_code == 200
         return result.json()[0]
 
@@ -396,8 +397,10 @@ def test_다른_계정과_시각은_별개이고_동시_저장의_신규는_한_
     with ThreadPoolExecutor(max_workers=2) as pool:
         left, right = pool.map(save, ["left", "right"])
     photo_id = left["photoId"]
-    separate = b.post("/photos", json={"photos": [{"id": photo_id, "fileName": "밤.jpg"}]})
-    dated = a.post(
+    separate = other_client.post(
+        "/photos", json={"photos": [{"id": photo_id, "fileName": "밤.jpg"}]}
+    )
+    dated = client.post(
         "/photos",
         json={"photos": [{"id": "timed", "fileName": "밤.jpg", "takenAt": "2026-01-01T11:00:00"}]},
     )
@@ -406,7 +409,7 @@ def test_다른_계정과_시각은_별개이고_동시_저장의_신규는_한_
     assert {left["status"], right["status"]} == {"created", "existing"}
     assert photo_id == right["photoId"]
     assert separate.json()[0]["status"] == dated.json()[0]["status"] == "created"
-    assert len(a.get("/photos").json()) == 2
+    assert len(client.get("/photos").json()) == 2
 
 
 @pytest.mark.db
@@ -416,12 +419,12 @@ def test_저장_형식_인증_계정이_맞지_않으면_어떤_항목도_쓰지
     photo = {"id": "a", "fileName": "a.jpg"}
     payload = {"photos": [photo]}
     # when
-    for bad in [
+    for invalid_photo in [
         {"id": "b", "fileName": "b.jpg", "lat": 2},
         photo,
         {"id": "b", "fileName": "b.jpg", "takenAt": "2025-01-01T11:00:00Z"},
     ]:
-        assert client.post("/photos", json={"photos": [photo, bad]}).status_code == 422
+        assert client.post("/photos", json={"photos": [photo, invalid_photo]}).status_code == 422
     wrong_account = client.post("/photos", json=payload, headers={"X-User-Id": str(uuid4())})
     foreign = client.post("/photos", json=payload, headers={"Origin": "https://other.example"})
     anonymous = TestClient(app).post("/photos", json=payload)
@@ -497,7 +500,5 @@ def test_DB_쓰기_실패_후_다시_보내면_전체를_저장한다(account, m
     # then
     assert failed.status_code == 503
     assert client.get("/photos").json() == []
-    assert [p["status"] for p in client.post("/photos", json=payload).json()] == [
-        "created",
-        "created",
-    ]
+    save_results = client.post("/photos", json=payload).json()
+    assert [save_result["status"] for save_result in save_results] == ["created", "created"]

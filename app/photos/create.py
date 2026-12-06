@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 
 from app.auth.session import SessionToken, different_origin
 from app.errors import ErrorBody, ValidationErrorBody
-from app.photos.access import authenticated_photos
+from app.photos.access import open_photo_service_for_session
 from app.photos.dto import ConflictingPhotoDTO
 from app.photos.models import PhotoCollection as CreatePhotoRequest
 from app.photos.models import PhotoConflict, StoredPhoto
@@ -40,14 +40,14 @@ def create_photos(
             {"code": "ORIGIN_MISMATCH", "message": "이 주소에서는 사진을 저장할 수 없어요."},
             status_code=403,
         )
-    with authenticated_photos(token, expected_user_id) as service:
+    with open_photo_service_for_session(token, expected_user_id) as service:
         if isinstance(service, JSONResponse):
             return service
-        results = service.save_photos(payload.to_dtos(), upload_id)
+        save_results = service.save_photos(payload.to_save_inputs(), upload_id)
     response.headers["Cache-Control"] = "no-store"
     return [
-        PhotoConflict.from_dto(item)
-        if isinstance(item, ConflictingPhotoDTO)
-        else StoredPhoto.from_dto(item)
-        for item in results
+        PhotoConflict.from_dto(save_result)
+        if isinstance(save_result, ConflictingPhotoDTO)
+        else StoredPhoto.from_dto(save_result)
+        for save_result in save_results
     ]

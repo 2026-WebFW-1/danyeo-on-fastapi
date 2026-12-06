@@ -51,23 +51,24 @@ class PhotoRepository:
         ).fetchall()
         return tuple(PhotoDTO(**row) for row in rows)
 
-    def find_existing_photos_for_upload(
+    def find_candidates_by_id_or_file_name(
         self, photos: tuple[PhotoToSave, ...]
     ) -> list[UploadCandidate]:
         rows = self.connection.execute(
             """
-            select p.id, file_name, taken_at, utc_offset, lat, lng, file_key, created_by_upload,
-                   array(select size from photo_images i
-                         where (i.owner_id, i.photo_id) = (p.owner_id, p.id)) as sizes
-            from photos p where owner_id = %s and (id = any(%s) or file_name = any(%s))
+            select photo.id, file_name, taken_at, utc_offset, lat, lng, file_key, created_by_upload,
+                   array(select size from photo_images as image
+                         where (image.owner_id, image.photo_id) = (photo.owner_id, photo.id)
+                   ) as sizes
+            from photos as photo where owner_id = %s and (id = any(%s) or file_name = any(%s))
             order by uploaded_at, id
             """,
-            (self.owner, [p.id for p in photos], [p.file_name for p in photos]),
+            (self.owner, [photo.id for photo in photos], [photo.file_name for photo in photos]),
         )
         return [UploadCandidate(**row) for row in rows]
 
-    def insert_photos_and_restore_file_keys(
-        self, inserts: list[UploadCandidate], recovered: dict[str, str]
+    def insert_photos_and_fill_missing_file_keys(
+        self, new_photos: list[UploadCandidate], file_keys_to_fill: dict[str, str]
     ) -> None:
         with self.connection.cursor() as cursor:
             cursor.executemany(
@@ -77,14 +78,15 @@ class PhotoRepository:
                 values (%(owner_id)s,%(id)s,%(file_name)s,%(taken_at)s,%(utc_offset)s,%(lat)s,
                         %(lng)s,%(file_key)s,%(created_by_upload)s)
                 """,
-                [vars(photo) | {"owner_id": self.owner} for photo in inserts],
+                [vars(photo) | {"owner_id": self.owner} for photo in new_photos],
             )
-        if recovered:
+        if file_keys_to_fill:
             self.connection.execute(
                 """
-                update photos p set file_key = r.file_key
-                from unnest(%s::text[], %s::text[]) as r(id, file_key)
-                where p.owner_id = %s and p.id = r.id and p.file_key is null
+                update photos as photo set file_key = missing_key.file_key
+                from unnest(%s::text[], %s::text[]) as missing_key(id, file_key)
+                where photo.owner_id = %s and photo.id = missing_key.id
+                  and photo.file_key is null
                 """,
-                (list(recovered), list(recovered.values()), self.owner),
+                (list(file_keys_to_fill), list(file_keys_to_fill.values()), self.owner),
             )

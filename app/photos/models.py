@@ -61,7 +61,7 @@ class PhotoInput(BaseModel):
     hasImage: bool = False
 
     @model_validator(mode="after")
-    def check_coordinates(self) -> Self:
+    def validate_coordinate_pair(self) -> Self:
         if (self.lat is None) != (self.lng is None):
             raise ValueError("위도와 경도를 함께 보내 주세요.")
         return self
@@ -71,23 +71,23 @@ class PhotoCollection(BaseModel):
     photos: list[PhotoInput]
 
     @model_validator(mode="after")
-    def check_ids(self) -> Self:
+    def reject_duplicate_photo_ids(self) -> Self:
         if len({photo.id for photo in self.photos}) != len(self.photos):
             raise ValueError("한 요청의 사진 ID는 서로 달라야 해요.")
         return self
 
-    def to_dtos(self) -> tuple[PhotoToSave, ...]:
+    def to_save_inputs(self) -> tuple[PhotoToSave, ...]:
         return tuple(
             PhotoToSave(
-                id=p.id,
-                file_name=p.fileName,
-                taken_at=p.takenAt,
-                utc_offset=p.offset,
-                lat=p.lat,
-                lng=p.lng,
-                has_image=p.hasImage,
+                id=photo.id,
+                file_name=photo.fileName,
+                taken_at=photo.takenAt,
+                utc_offset=photo.offset,
+                lat=photo.lat,
+                lng=photo.lng,
+                has_image=photo.hasImage,
             )
-            for p in self.photos
+            for photo in self.photos
         )
 
 
