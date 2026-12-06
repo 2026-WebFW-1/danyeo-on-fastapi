@@ -12,18 +12,6 @@ from app.main import app
 pytestmark = pytest.mark.db
 
 
-@pytest.fixture
-def album(account):
-    client, owner = account()
-    with psycopg.connect(settings.database_url) as conn:
-        conn.execute(
-            "insert into photos (owner_id, id, file_name) select %s, id, id "
-            "from unnest('{a,b,c}'::text[]) id",
-            (owner,),
-        )
-    return client, owner
-
-
 def test_두_탭에서_동시에_같은_사진을_제외하면_한_ID로_복구한다(album):
     # given
     client, owner = album
