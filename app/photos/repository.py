@@ -33,15 +33,19 @@ class PhotoRepository:
     def list_owner_photos(self) -> tuple[PhotoDTO, ...]:
         rows = self.connection.execute(
             """
-            select p.id, p.owner_id, p.file_name, p.file_key, p.taken_at, p.utc_offset,
-                   p.lat, p.lng, p.uploaded_at, exists (
-                       select from photo_images i where (i.owner_id, i.photo_id, i.size)
-                           = (p.owner_id, p.id, 'full')
+            select photo.id, photo.owner_id, photo.file_name, photo.file_key,
+                   photo.taken_at, photo.utc_offset,
+                   photo.lat, photo.lng, photo.uploaded_at, exists (
+                       select from photo_images as image
+                       where (image.owner_id, image.photo_id, image.size)
+                           = (photo.owner_id, photo.id, 'full')
                    ) as full, exists (
-                       select from photo_images i where (i.owner_id, i.photo_id, i.size)
-                           = (p.owner_id, p.id, 'thumb')
+                       select from photo_images as image
+                       where (image.owner_id, image.photo_id, image.size)
+                           = (photo.owner_id, photo.id, 'thumb')
                    ) as thumb
-            from photos p where p.owner_id = %s order by p.taken_at nulls last, p.id
+            from photos as photo where photo.owner_id = %s
+            order by photo.taken_at nulls last, photo.id
             """,
             (self.owner,),
         ).fetchall()

@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.auth.session import SessionToken
 from app.errors import ErrorBody, ValidationErrorBody
-from app.photos.access import authenticated_photos
+from app.photos.access import open_photo_service_for_session
 from app.photos.models import Photo as PhotoResponse
 from app.photos.models import photo_list
 
@@ -32,7 +32,7 @@ def get_photos(
     expected_user_id: Annotated[UUID | None, Header(alias="X-User-Id")] = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
-    with authenticated_photos(token, expected_user_id) as service:
+    with open_photo_service_for_session(token, expected_user_id) as service:
         if isinstance(service, JSONResponse):
             return service
         listing = service.list_photos()

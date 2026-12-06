@@ -30,7 +30,8 @@ def test_사진과_이미지_상태를_한번에_읽고_연결을_닫은_뒤_응
     with psycopg.connect(settings.database_url, row_factory=dict_row) as conn:
         conn.execute(
             "insert into photos(owner_id, id, file_name) "
-            "select %s, n::text, n::text from generate_series(1,%s) n",
+            "select %s, photo_number::text, photo_number::text "
+            "from generate_series(1,%s) as photo_number",
             (owner, count),
         )
         conn.execute("insert into photo_images values (%s, '1', 'full')", (owner,))
@@ -180,12 +181,12 @@ def account():
 @pytest.mark.db
 def test_사진_없는_계정은_다른_계정의_빈_목록을_재사용하지_않는다(account):
     # given
-    a, _ = account()
-    b, _ = account()
-    initial = a.get("/photos")
+    client, _ = account()
+    other_client, _ = account()
+    initial = client.get("/photos")
 
     # when
-    result = b.get("/photos", headers={"If-None-Match": initial.headers["etag"]})
+    result = other_client.get("/photos", headers={"If-None-Match": initial.headers["etag"]})
 
     # then
     assert initial.status_code == result.status_code == 200
@@ -196,7 +197,7 @@ def test_사진_없는_계정은_다른_계정의_빈_목록을_재사용하지_
 @pytest.mark.db
 def test_현재_계정의_사진과_실제_이미지_크기만_보인다(account):
     # given
-    a, owner = account()
+    client, owner = account()
     _, other = account()
     with psycopg.connect(settings.database_url) as conn:
         conn.execute(
@@ -217,7 +218,7 @@ def test_현재_계정의_사진과_실제_이미지_크기만_보인다(account
         )
 
     # when
-    result = a.get("/photos", headers={"X-User-Id": owner})
+    result = client.get("/photos", headers={"X-User-Id": owner})
 
     # then
     assert result.status_code == 200
@@ -258,8 +259,8 @@ def test_같은_목록은_304이고_이미지가_생기면_새_목록을_받는�
 
     # then
     assert unchanged.status_code == 304 and unchanged.content == b""
-    for key in ("etag", "cache-control", "vary"):
-        assert unchanged.headers[key] == original.headers[key]
+    for header_name in ("etag", "cache-control", "vary"):
+        assert unchanged.headers[header_name] == original.headers[header_name]
     assert changed.status_code == 200 and changed.headers["etag"] != original.headers["etag"]
     assert changed.json()[0]["images"] == {"full": True, "thumb": False}
 
