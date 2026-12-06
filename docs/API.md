@@ -1,10 +1,12 @@
 # API 설계
 
-이 서버가 danyeo-on-be(Supabase)의 인증 · 데이터 · 사진 파일을 모두 대신합니다. 출발점은 danyeo-on 프런트가 지금 실제로 부르는 것(`src/services/`)이고, Supabase 모양을 그대로 옮기지 않고 리소스별 REST로 다시 나눴습니다.
+이 서버는 danyeo-on 프런트의 Supabase 호출(`src/services/`)을 리소스별 REST API로 옮기고 있습니다. 인증과 사진 메타데이터는 구현됐고, 사진 파일과 나머지 데이터는 후속 설계 대상입니다.
 
 판단 기준은 하나입니다. **프런트가 들고 있는 서버 데이터의 복사본을, 적은 요청으로 틀리지 않게 맞출 수 있는가.** 아래 규칙은 모두 이 기준에서 나왔습니다.
 
 ## 프런트 호출 → 새 엔드포인트
+
+아래 대응표에는 후속 설계 중인 경로도 포함됩니다. 현재 서버에서 제공하는 API는 [엔드포인트별 문서](#엔드포인트별-문서)에서 확인할 수 있습니다.
 
 | 지금 (`src/services/`) | 새 API |
 | --- | --- |
@@ -12,7 +14,7 @@
 | 가입 화면 없음. 계정 등록은 API로 호출 | `POST /auth/signup` |
 | `rpc('my_data')` | `GET /me` · `GET /photos` · `GET /corrections` · `GET /posts` |
 | `rpc('save_photos')` | `POST /photos` |
-| 사진 정리에서 한 장 영구 삭제 | [`DELETE /photos?id=…`](api/photos.md#사진-삭제) |
+| 사진 정리에서 한 장 영구 삭제 | [`DELETE /photos?id=…`](api/photo/delete.md) |
 | `storage.upload` · `createSignedUrl` · `list` · `remove` | `PUT` · `GET /photos/{id}/image/{size}` (목록은 `GET /photos`의 `images`, 삭제는 사진과 함께) |
 | `rpc('add_correction')` | `PUT /corrections/{id}` |
 | `corrections.delete()` | `DELETE /corrections/{id}` |
@@ -28,7 +30,7 @@
 - 로그인하면 서버가 세션을 DB(`sessions`)에 만들고 `HttpOnly` · `SameSite=Lax` 쿠키로 세션 ID를 줍니다. 프런트 JS는 토큰을 만지지 않습니다.
 - 로그아웃은 **그 세션 하나만** 지웁니다. 데모 계정을 여러 사람이 같이 써서, 한 사람의 로그아웃이 남을 끊으면 안 됩니다(지금 `signOut({ scope: 'local' })`과 같은 동작).
 - 세션이 없거나 만료되면 보호된 API는 `401 UNAUTHENTICATED`를 반환합니다. 가입과 로그인은 세션 없이 호출할 수 있습니다.
-- 쿠키 인증이라 이미지도 `<img src="/photos/p_1/image/thumb">`로 바로 받습니다. 서명 URL과 그 만료 처리가 필요 없습니다. 쿠키가 따라가려면 프런트와 서버가 같은 출처여야 합니다(아래 "주소 합치기").
+- 후속 이미지 조회 API는 같은 출처의 세션 쿠키를 사용하도록 설계했습니다. 구현되면 브라우저가 `<img src="/photos/p_1/image/thumb">`로 이미지를 요청할 수 있습니다.
 - JWT(access + refresh)는 쓰지 않습니다. 로그아웃한 토큰을 바로 무효로 만들려면 결국 서버에 목록을 둬야 하고, 그러면 세션과 같아집니다.
 
 ### 데이터는 항상 로그인한 사람 것만
@@ -39,7 +41,7 @@
 
 ### 만들기는 `PUT /{리소스}/{id}`: 다시 보내도 결과가 같다
 
-- 여러 장을 함께 저장하는 사진은 [사진 저장](api/photos.md#사진-저장)의 규칙을 따릅니다.
+- 여러 장을 함께 저장하는 사진은 [사진 저장](api/photo/create.md)의 규칙을 따릅니다.
 - 단건 리소스는 ID를 프런트가 정하므로 만들기도 `PUT`입니다. 응답을 못 받았으면 프런트는 **같은 요청을 그대로 다시 보내면** 됩니다.
 - 같은 ID에 같은 내용이 이미 있으면 `200`과 저장된 리소스, 새로 만들었으면 `201`과 저장된 리소스입니다.
 - 같은 ID에 다른 내용이 있으면 `409`입니다(보정은 고칠 수 없는 기록이라서). 글은 고칠 수 있어서 아래 버전 규칙을 따릅니다.
@@ -57,7 +59,7 @@
 
 ### 목록 다시 받기: `ETag` → `304`
 
-`GET /photos` · `/corrections` · `/posts` · `/photo-notes`는 응답에 `ETag`를 붙입니다. 프런트가 `If-None-Match`로 보내면, 바뀐 게 없을 때 본문 없이 `304`입니다. 화면을 오갈 때마다 다시 받아도 비용이 작아서, 지금 `myPhotosService`처럼 "계정마다 한 번만 읽고 기억"하는 코드가 단순해집니다.
+[`GET /photos`](api/photo/list.md)는 응답에 `ETag`를 붙입니다. 프런트가 `If-None-Match`로 보내면 목록이 그대로일 때 본문 없이 `304`를 받습니다. 보정, 글, 사진별 글 목록에도 같은 방식을 적용할 계획입니다.
 
 목록에 페이지 나누기는 두지 않습니다. Journey 계산이 사진과 보정 **전부**를 한 번에 쓰기 때문입니다. 한 사람의 사진이 수만 장이 되면 다시 봅니다.
 
@@ -70,24 +72,29 @@
 - 프런트 서비스가 이미 쓰는 `{ status, code, message }`에서 `status`는 HTTP 상태로 옮겼습니다.
 - `code`는 대문자 스네이크 케이스이고, 화면 분기는 `message`가 아니라 `code`로 합니다.
 - 요청 형식 오류는 `422`, `code: "VALIDATION_FAILED"`이고 `errors`에 칸별 이유가 붙습니다.
+- 인증과 사진 API는 예상하지 못한 서버 오류에 `500 INTERNAL_ERROR`를 반환합니다. 쓰기 요청에 다른 출처의 `Origin` 헤더가 있으면 `403 ORIGIN_MISMATCH`로 거절합니다.
 
 ### 이름
 
 JSON은 camelCase(`takenAt`, `photoIds`)로, 지금 seed JSON · `my_data()`와 같습니다. 시각은 ISO 8601이고, 서버가 정하는 시각(`createdAt` 등)은 시간대가 붙습니다(`2026-12-04T09:31:24Z`). 사진의 `takenAt`만 시간대 없는 현지 시각입니다.
 
-## 리소스별 상세 설계
+## 엔드포인트별 문서
 
-엔드포인트마다 프런트 사용처, 요청 · 응답 칸과 그 칸을 받는(또는 받지 않는) 이유, 에러, 상태 맞추기, 그 API에서 버린 안, 테스트를 `api/<리소스>.md`에 적습니다. 리소스 하나씩 설계 · 구현을 끝내고 다음으로 갑니다. 위 대응표의 엔드포인트는 그 과정에서 바뀔 수 있습니다.
+HTTP 메서드와 경로 한 쌍을 `api/<도메인>/<동작>.md` 한 파일에 적습니다. 화면에서 호출하는 계기, 요청과 응답, 오류 뒤 화면 상태, 설계 이유와 검증 기준을 해당 API 문서에 둡니다.
 
-| 순서 | 리소스 | 문서 |
-| --- | --- | --- |
-| 1 | 인증 · 사용자 | [인증 API](api/auth.md) |
-| 2 | 사진 | [사진 목록과 저장](api/photos.md) |
-| 3 | 이미지 | `api/images.md` |
-| 4 | 보정 | `api/corrections.md` |
-| 5 | 글 | `api/posts.md` |
-| 6 | 사진별 글 | `api/photo-notes.md` |
-| 7 | Journey | `api/journey.md` |
+| 용도 | API |
+| --- | --- |
+| 공개 가입 | [`POST /auth/signup`](api/auth/signup.md) |
+| 로그인 | [`POST /auth/login`](api/auth/login.md) |
+| 세션 복원 | [`GET /me`](api/auth/me.md) |
+| 로그아웃 | [`POST /auth/logout`](api/auth/logout.md) |
+| 내 사진 목록 조회 | [`GET /photos`](api/photo/list.md) |
+| 사진 메타데이터 저장 | [`POST /photos`](api/photo/create.md) |
+| 사진 한 장 삭제 | [`DELETE /photos`](api/photo/delete.md) |
+| 서버 실행 확인 | [`GET /health/live`](api/health/live.md) |
+| DB 연결 준비 확인 | [`GET /health/ready`](api/health/ready.md) |
+
+후속 설계는 이미지, 보정, 글, 사진별 글, Journey 순서로 진행합니다. 구현 과정에서 위 대응표의 제안 경로가 바뀔 수 있습니다.
 
 라이브러리 선택과 안 쓴 이유는 [stack/](stack/README.md)에, 작업 절차는 [guide/](guide/)에 있습니다.
 
