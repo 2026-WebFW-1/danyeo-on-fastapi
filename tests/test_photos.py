@@ -12,6 +12,8 @@ from psycopg.rows import dict_row
 from app.config import settings
 from app.main import app
 from app.photos.models import Photo as PhotoResponse
+from app.photos.models import PhotoCollection as CreatePhotoRequest
+from app.photos.models import StoredPhoto
 from app.photos.repository import PhotoRepository
 from app.photos.service import PhotoService
 
@@ -44,6 +46,25 @@ def test_사진과_이미지_상태를_한번에_읽고_연결을_닫은_뒤_응
     serialized = [PhotoResponse.from_dto(photo).model_dump() for photo in listing.photos]
     assert serialized[0]["images"] == {"full": True, "thumb": False}
     assert len(queries) == 1
+
+
+@pytest.mark.db
+def test_저장_요청을_DTO로_넘기고_커밋한_뒤_항목별_응답을_만든다(account):
+    _, owner = account()
+    payload = CreatePhotoRequest.model_validate({"photos": [{"id": "p", "fileName": "한글.jpg"}]})
+    photos = payload.to_dtos()
+    assert is_dataclass(photos[0])
+
+    with psycopg.connect(settings.database_url, row_factory=dict_row) as conn:
+        results = PhotoService(PhotoRepository(conn, UUID(owner))).save_photos(photos, None)
+
+    assert is_dataclass(results[0])
+    assert StoredPhoto.from_dto(results[0]).model_dump() == {
+        "inputId": "p",
+        "status": "created",
+        "photoId": "p",
+        "missingSizes": [],
+    }
 
 
 @pytest.mark.db
@@ -445,6 +466,20 @@ def test_뒤늦게_이미지를_만들면_원래_행으로_복구하고_공개_�
         {"inputId": "demo", "status": "existing", "photoId": "demo", "missingSizes": []},
     ]
     assert after == [before[0], {**before[1], "fileKey": f"photos:{owner}/old"}]
+
+
+@pytest.mark.db
+def test_같은_저장_시도의_재전송에서도_뒤늦게_확인한_이미지_경로를_복구한다(account):
+    client, owner = account()
+    headers = {"X-Upload-Id": str(uuid4())}
+    photo = {"id": "p", "fileName": "봄.jpg"}
+    response = client.post("/photos", headers=headers, json={"photos": [photo]})
+    assert response.json()[0]["missingSizes"] == []
+
+    retry = client.post("/photos", headers=headers, json={"photos": [photo | {"hasImage": True}]})
+    assert retry.json()[0]["status"] == "created"
+    assert retry.json()[0]["missingSizes"] == ["full", "thumb"]
+    assert client.get("/photos").json()[0]["fileKey"] == f"photos:{owner}/p"
 
 
 @pytest.mark.db
