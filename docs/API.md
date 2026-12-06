@@ -12,7 +12,7 @@
 | 가입 화면 없음. 계정 등록은 API로 호출 | `POST /auth/signup` |
 | `rpc('my_data')` | `GET /me` · `GET /photos` · `GET /corrections` · `GET /posts` |
 | `rpc('save_photos')` | `POST /photos` |
-| `photos.delete().in(ids)` | `POST /photos/batch-delete` |
+| 사진 정리에서 한 장 영구 삭제 | [`DELETE /photos?id=…`](api/photos.md#사진-삭제) |
 | `storage.upload` · `createSignedUrl` · `list` · `remove` | `PUT` · `GET /photos/{id}/image/{size}` (목록은 `GET /photos`의 `images`, 삭제는 사진과 함께) |
 | `rpc('add_correction')` | `PUT /corrections/{id}` |
 | `corrections.delete()` | `DELETE /corrections/{id}` |

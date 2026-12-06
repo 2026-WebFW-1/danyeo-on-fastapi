@@ -10,6 +10,105 @@ from app.config import settings
 from app.main import app
 
 
+@pytest.mark.db
+def test_사진_한_장을_지우면_같은_계정의_다른_사진과_다른_계정의_동일_ID가_남는다(account):
+    # given
+    client, owner = account()
+    other_client, other = account()
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            "insert into photos(owner_id,id,file_name) values (%s,'..','a'),"
+            "(%s,'keep','b'),(%s,'..','c')",
+            (owner, owner, other),
+        )
+        conn.execute(
+            "insert into photo_images values (%s,'..','full'),(%s,'..','thumb')",
+            (owner, other),
+        )
+    previous = client.get("/photos").headers["etag"]
+
+    # when
+    result = client.delete("/photos", params={"id": ".."}, headers={"X-User-Id": owner})
+
+    # then
+    assert result.status_code == 204 and result.content == b""
+    refreshed = client.get("/photos", headers={"If-None-Match": previous})
+    assert refreshed.status_code == 200
+    assert [photo["id"] for photo in refreshed.json()] == ["keep"]
+    assert other_client.get("/photos").json()[0]["images"]["thumb"]
+    with psycopg.connect(settings.database_url) as conn:
+        images = conn.execute("select 1 from photo_images where owner_id = %s", (owner,))
+        assert images.fetchone() is None
+
+
+@pytest.mark.db
+def test_삭제_재시도는_없는_사진과_남의_사진을_구별하지_않고_재등록된_사진을_보존한다(account):
+    client, _ = account()
+    other_client, _ = account()
+    payload = {"photos": [{"id": "p", "fileName": "원본.jpg"}]}
+    assert client.post("/photos", json=payload).status_code == 200
+    uploaded_at = client.get("/photos").json()[0]["uploadedAt"]
+    target = {"id": "p", "uploadedAt": uploaded_at}
+
+    foreign = other_client.delete("/photos", params=target)
+    assert client.delete("/photos", params=target).status_code == 204
+    missing = client.delete("/photos", params=target)
+    assert missing.status_code == foreign.status_code == 404
+    assert missing.json() == foreign.json()
+    assert client.post("/photos", json=payload).status_code == 200
+    changed = client.delete("/photos", params=target)
+    assert changed.status_code == 412 and changed.json()["code"] == "PHOTO_CHANGED"
+    assert client.get("/photos").json()[0]["uploadedAt"] != uploaded_at
+
+
+@pytest.mark.db
+def test_삭제가_거부되면_사진과_이미지_완료_기록을_보존한다(account, monkeypatch):
+    client, owner = account()
+    assert client.post("/photos", json={"photos": [{"id": "p", "fileName": "p"}]}).is_success
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("insert into photo_images values (%s,'p','thumb')", (owner,))
+    before = client.get("/photos").json()
+    readonly = psycopg.conninfo.make_conninfo(
+        settings.database_url, options="-c default_transaction_read_only=on"
+    )
+    with monkeypatch.context() as scoped:
+        scoped.setattr(settings, "database_url", readonly)
+        rejected = client.delete("/photos", params={"id": "p"})
+    assert rejected.status_code == 503 and rejected.json()["code"] == "PHOTO_DELETE_REJECTED"
+    assert client.get("/photos").json() == before
+
+
+@pytest.mark.db
+def test_삭제를_커밋하지_못하면_503이고_사진이_남는다(account, monkeypatch):
+    client, _ = account()
+    assert client.post("/photos", json={"photos": [{"id": "p", "fileName": "p"}]}).is_success
+
+    def fail_commit(connection):
+        raise psycopg.OperationalError("commit unavailable")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(psycopg.Connection, "commit", fail_commit)
+        result = client.delete("/photos", params={"id": "p"})
+
+    assert result.status_code == 503 and result.json()["code"] == "DATABASE_UNAVAILABLE"
+    assert [photo["id"] for photo in client.get("/photos").json()] == ["p"]
+
+
+@pytest.mark.db
+def test_삭제의_인증과_입력_검사가_실패하면_원래_사진이_남는다(account):
+    client, _ = account()
+    target = {"id": "p"}
+    assert client.post("/photos", json={"photos": [{"id": "p", "fileName": "p"}]}).is_success
+    for params in [{}, {"id": ""}, [("id", "p"), ("id", "q")], {"id": "\x00"}]:
+        assert client.delete("/photos", params=params).status_code == 422
+    assert TestClient(app).delete("/photos", params=target).status_code == 401
+    wrong_account = client.delete("/photos", params=target, headers={"X-User-Id": str(uuid4())})
+    wrong_origin = client.delete("/photos", params=target, headers={"Origin": "https://else.test"})
+    assert wrong_account.status_code == 409
+    assert wrong_origin.status_code == 403
+    assert [photo["id"] for photo in client.get("/photos").json()] == ["p"]
+
+
 def test_세션_쿠키가_없으면_사진_캐시를_검증하지_않는다():
     # given
     with TestClient(app) as client:
