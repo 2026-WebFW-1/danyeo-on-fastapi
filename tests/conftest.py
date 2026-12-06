@@ -14,9 +14,9 @@ def account():
 
     def create():
         client = TestClient(app, base_url="https://testserver")
-        email = f"photos-{uuid4()}@example.com"
+        email = f"account-{uuid4()}@example.com"
         clients.append((client, email))
-        credentials = {"email": email, "password": "photos-test-password"}
+        credentials = {"email": email, "password": "account-test-password"}
         assert client.post("/auth/signup", json=credentials).status_code == 204
         login = client.post("/auth/login", json=credentials)
         assert login.status_code == 200
