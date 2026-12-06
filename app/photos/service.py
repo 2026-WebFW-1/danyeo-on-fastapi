@@ -16,13 +16,13 @@ class DeleteResult(Enum):
 class PhotoService:
     repository: PhotoRepository
 
-    def delete(self, photo_id: str, uploaded_at: datetime | None) -> DeleteResult:
-        self.repository.lock_owner()
-        current = self.repository.locked_upload_time(photo_id)
-        if current is None:
+    def delete_photo(self, photo_id: str, uploaded_at: datetime | None) -> DeleteResult:
+        self.repository.lock_owner_for_photo_write()
+        stored_uploaded_at = self.repository.select_uploaded_at_for_update(photo_id)
+        if stored_uploaded_at is None:
             return DeleteResult.NOT_FOUND
-        if uploaded_at is not None and uploaded_at != current:
+        if uploaded_at is not None and uploaded_at != stored_uploaded_at:
             return DeleteResult.CHANGED
-        if self.repository.remove(photo_id):
+        if self.repository.delete_by_photo_id(photo_id):
             return DeleteResult.DELETED
         return DeleteResult.REJECTED

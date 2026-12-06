@@ -47,7 +47,7 @@ def delete_photo(
         with authenticated_photos(token, expected_user_id) as service:
             if isinstance(service, JSONResponse):
                 return service
-            result = service.delete(photo_ids[0], uploaded_at)
+            result = service.delete_photo(photo_ids[0], uploaded_at)
     except ReadOnlySqlTransaction:
         return JSONResponse(
             {"code": "PHOTO_DELETE_REJECTED", "message": "DB가 사진 삭제를 거부했어요."},
