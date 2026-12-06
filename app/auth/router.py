@@ -14,6 +14,7 @@ from pydantic import BaseModel, EmailStr, Field, SecretStr
 from app.auth.session import (
     SESSION_COOKIE,
     SessionToken,
+    different_origin,
     session_account,
     session_token_hash,
     unauthenticated,
@@ -44,11 +45,6 @@ class AuthUser(BaseModel):
     @classmethod
     def from_account(cls, account: dict) -> "AuthUser":
         return cls(id=account["id"], name=account["name"] or account["email"].split("@", 1)[0])
-
-
-def different_origin(request: Request) -> bool:
-    origin = request.headers.get("origin")
-    return origin is not None and origin != str(request.url.replace(path="", query="", fragment=""))
 
 
 @router.post(

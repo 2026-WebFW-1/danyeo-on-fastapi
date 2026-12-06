@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
 import psycopg
@@ -172,3 +174,158 @@ def test_DB_장애는_503이고_복구하면_같은_목록을_다시_확인한�
     assert failed.status_code == 503 and failed.json()["code"] == "DATABASE_UNAVAILABLE"
     assert "etag" not in failed.headers
     assert recovered.status_code == 304
+
+
+@pytest.mark.db
+def test_혼합_저장과_응답_유실_재시도에서_신규_수와_원래_ID를_보존한다(account):
+    # given
+    client, owner = account()
+    headers = {"X-User-Id": owner, "X-Upload-Id": str(uuid4())}
+    payload = {
+        "photos": [
+            {"id": "new", "fileName": "봄.jpg", "hasImage": True},
+            {"id": "copy", "fileName": "옛날.jpg", "hasImage": True},
+            {"id": "used", "fileName": "충돌.jpg"},
+            {"id": "another", "fileName": "봄.jpg", "hasImage": True},
+        ]
+    }
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            """
+            insert into photos (owner_id,id,file_name,file_key,uploaded_at)
+            values (%s,'older','옛날.jpg',%s,'2025-01-01Z'),
+                   (%s,'newer','옛날.jpg',null,'2025-02-01Z'),
+                   (%s,'used','기존.jpg',null,now())
+        """,
+            (owner, f"photos:{owner}/older", owner, owner),
+        )
+        conn.execute("insert into photo_images values (%s,'older','full')", (owner,))
+
+    # when
+    first = client.post("/photos", headers=headers, json=payload)
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute("insert into photo_images values (%s,'new','thumb')", (owner,))
+    retry = client.post("/photos", headers=headers, json=payload)
+    other_upload = client.post("/photos", headers={"X-Upload-Id": str(uuid4())}, json=payload)
+
+    # then
+    assert first.status_code == retry.status_code == other_upload.status_code == 200
+    assert first.json()[0]["missingSizes"] == ["full", "thumb"]
+    assert retry.json() == [
+        {"inputId": "new", "status": "created", "photoId": "new", "missingSizes": ["full"]},
+        {"inputId": "copy", "status": "existing", "photoId": "older", "missingSizes": ["thumb"]},
+        {"inputId": "used", "status": "conflict"},
+        {"inputId": "another", "status": "existing", "photoId": "new", "missingSizes": ["full"]},
+    ]
+    assert other_upload.json()[0]["status"] == "existing"
+    assert {p["id"] for p in client.get("/photos").json()} == {"older", "newer", "used", "new"}
+
+
+@pytest.mark.db
+def test_다른_계정과_시각은_별개이고_동시_저장의_신규는_한_장이다(account):
+    # given
+    a, _ = account()
+    b, _ = account()
+    gate = Barrier(2)
+
+    def save(photo_id):
+        gate.wait(timeout=10)
+        result = a.post("/photos", json={"photos": [{"id": photo_id, "fileName": "밤.jpg"}]})
+        assert result.status_code == 200
+        return result.json()[0]
+
+    # when
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        left, right = pool.map(save, ["left", "right"])
+    photo_id = left["photoId"]
+    separate = b.post("/photos", json={"photos": [{"id": photo_id, "fileName": "밤.jpg"}]})
+    dated = a.post(
+        "/photos",
+        json={"photos": [{"id": "timed", "fileName": "밤.jpg", "takenAt": "2026-01-01T11:00:00"}]},
+    )
+
+    # then
+    assert {left["status"], right["status"]} == {"created", "existing"}
+    assert photo_id == right["photoId"]
+    assert separate.json()[0]["status"] == dated.json()[0]["status"] == "created"
+    assert len(a.get("/photos").json()) == 2
+
+
+@pytest.mark.db
+def test_저장_형식_인증_계정이_맞지_않으면_어떤_항목도_쓰지_않는다(account):
+    # given
+    client, _ = account()
+    photo = {"id": "a", "fileName": "a.jpg"}
+    payload = {"photos": [photo]}
+    # when
+    for bad in [
+        {"id": "b", "fileName": "b.jpg", "lat": 2},
+        photo,
+        {"id": "b", "fileName": "b.jpg", "takenAt": "2025-01-01T11:00:00Z"},
+    ]:
+        assert client.post("/photos", json={"photos": [photo, bad]}).status_code == 422
+    wrong_account = client.post("/photos", json=payload, headers={"X-User-Id": str(uuid4())})
+    foreign = client.post("/photos", json=payload, headers={"Origin": "https://other.example"})
+    anonymous = TestClient(app).post("/photos", json=payload)
+    # then
+    assert wrong_account.status_code == 409
+    assert wrong_account.headers["cache-control"] == "no-store"
+    assert foreign.status_code == 403
+    assert anonymous.status_code == 401
+    assert client.get("/photos").json() == []
+
+
+@pytest.mark.db
+def test_뒤늦게_이미지를_만들면_원래_행으로_복구하고_공개_사진은_보존한다(account):
+    # given
+    client, owner = account()
+    with psycopg.connect(settings.database_url) as conn:
+        conn.execute(
+            """insert into photos(owner_id,id,file_name,file_key)
+               values (%s,'old','old.heic',null),(%s,'demo','demo.jpg','public:demo.jpg')""",
+            (owner, owner),
+        )
+    before = client.get("/photos").json()
+    # when
+    results = client.post(
+        "/photos",
+        json={
+            "photos": [
+                {"id": "copy", "fileName": "old.heic", "hasImage": True},
+                {"id": "demo", "fileName": "demo.jpg", "hasImage": True},
+            ]
+        },
+    ).json()
+    after = client.get("/photos").json()
+    # then
+    assert results == [
+        {
+            "inputId": "copy",
+            "status": "existing",
+            "photoId": "old",
+            "missingSizes": ["full", "thumb"],
+        },
+        {"inputId": "demo", "status": "existing", "photoId": "demo", "missingSizes": []},
+    ]
+    assert after == [before[0], {**before[1], "fileKey": f"photos:{owner}/old"}]
+
+
+@pytest.mark.db
+def test_DB_쓰기_실패_후_다시_보내면_전체를_저장한다(account, monkeypatch):
+    # given
+    client, _ = account()
+    payload = {"photos": [{"id": "a", "fileName": "a.jpg"}, {"id": "b", "fileName": "b.jpg"}]}
+    readonly = psycopg.conninfo.make_conninfo(
+        settings.database_url, options="-c default_transaction_read_only=on"
+    )
+    # when
+    with monkeypatch.context() as scoped:
+        scoped.setattr(settings, "database_url", readonly)
+        failed = client.post("/photos", json=payload)
+    # then
+    assert failed.status_code == 503
+    assert client.get("/photos").json() == []
+    assert [p["status"] for p in client.post("/photos", json=payload).json()] == [
+        "created",
+        "created",
+    ]

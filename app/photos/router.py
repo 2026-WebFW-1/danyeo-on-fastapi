@@ -2,14 +2,11 @@ import hashlib
 from typing import Annotated
 from uuid import UUID
 
-import psycopg
 from fastapi import APIRouter, Header, Response
 from fastapi.responses import JSONResponse
-from psycopg.rows import dict_row
 from pydantic import AwareDatetime, BaseModel, NaiveDatetime, TypeAdapter
 
-from app.auth.session import SessionToken, session_account, unauthenticated
-from app.config import settings
+from app.auth.session import SessionToken, account_session
 from app.errors import ErrorBody, ValidationErrorBody
 
 router = APIRouter(tags=["사진"])
@@ -54,20 +51,10 @@ def get_photos(
     expected_user_id: Annotated[UUID | None, Header(alias="X-User-Id")] = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
-    if not token:
-        return unauthenticated()
-
-    with psycopg.connect(settings.database_url, connect_timeout=3, row_factory=dict_row) as conn:
-        account = session_account(conn, token)
-        if account is None:
-            return unauthenticated()
-        owner = account["id"]
-        if expected_user_id is not None and expected_user_id != owner:
-            return JSONResponse(
-                {"code": "SESSION_USER_CHANGED", "message": "로그인한 계정이 바뀌었어요."},
-                status_code=409,
-                headers={"Cache-Control": "no-store"},
-            )
+    with account_session(token, expected_user_id) as session:
+        if isinstance(session, JSONResponse):
+            return session
+        conn, owner = session
         rows = conn.execute(
             """
             select p.id, p.owner_id as "ownerId", p.file_name as "fileName",
