@@ -19,6 +19,7 @@
 | 테스트 | pytest | `unittest` | [tooling](tooling.md) |
 | 테스트 DB | 개발 DB 재사용 | `testcontainers`, `pytest-postgresql` | [tooling](tooling.md) |
 | HTTP 테스트 | `TestClient` | `httpx.AsyncClient` | [tooling](tooling.md) |
+| 비공개 이미지 조회 | 기존 S3 호환 버킷(`boto3`) | 서버 디스크, DB 바이너리 | [이미지 조회](../api/photo/image.md) |
 
 ## 앞으로 정할 것
 
@@ -27,8 +28,6 @@
 | 할 일 | 후보 |
 | --- | --- |
 | 이미지 리사이즈 | 지금처럼 브라우저에서(`resizePhoto.js`) · 서버에서(`Pillow`, `pyvips`) |
-| 이미지 파일 저장 | 서버 디스크(`pathlib`, `aiofiles`) · S3 호환(`boto3` + MinIO) |
-| 이미지 응답 | `FileResponse` · `StreamingResponse` · 프록시의 `X-Accel-Redirect` |
 | 임베딩 모델 실행 | `transformers` + `torch` · `onnxruntime` · `open_clip` |
 | 벡터 검색 | `pgvector`(이미지에 이미 포함) · Qdrant · Milvus |
 | 백그라운드 작업 | 작업 테이블 + 폴링 · `arq`(Redis) · Celery · `BackgroundTasks` |

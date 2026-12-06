@@ -12,6 +12,13 @@ class PhotoRepository:
     connection: Connection
     owner: UUID
 
+    def has_registered_image(self, photo_id: str, size: str) -> bool:
+        registered_image = self.connection.execute(
+            "select 1 from photo_images where owner_id = %s and photo_id = %s and size = %s",
+            (self.owner, photo_id, size),
+        ).fetchone()
+        return registered_image is not None
+
     def lock_owner_for_photo_write(self) -> None:
         self.connection.execute(
             "select id from users where id = %s for no key update", (self.owner,)
