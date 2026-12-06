@@ -11,7 +11,7 @@
 | `auth.signInWithPassword` · `signOut` · `getSession` | `POST /auth/login` · `POST /auth/logout` · `GET /me` |
 | 가입 화면 없음. 계정 등록은 API로 호출 | `POST /auth/signup` |
 | `rpc('my_data')` | `GET /me` · `GET /photos` · `GET /corrections` · `GET /posts` |
-| `rpc('save_photos')` | `POST /photos/batch` |
+| `rpc('save_photos')` | `POST /photos` |
 | `photos.delete().in(ids)` | `POST /photos/batch-delete` |
 | `storage.upload` · `createSignedUrl` · `list` · `remove` | `PUT` · `GET /photos/{id}/image/{size}` (목록은 `GET /photos`의 `images`, 삭제는 사진과 함께) |
 | `rpc('add_correction')` | `PUT /corrections/{id}` |
@@ -39,7 +39,8 @@
 
 ### 만들기는 `PUT /{리소스}/{id}`: 다시 보내도 결과가 같다
 
-- ID를 프런트가 정하므로 만들기도 `PUT`입니다. 응답을 못 받았으면 프런트는 **같은 요청을 그대로 다시 보내면** 됩니다.
+- 여러 장을 함께 저장하는 사진은 [사진 저장](api/photos.md#사진-저장)의 규칙을 따릅니다.
+- 단건 리소스는 ID를 프런트가 정하므로 만들기도 `PUT`입니다. 응답을 못 받았으면 프런트는 **같은 요청을 그대로 다시 보내면** 됩니다.
 - 같은 ID에 같은 내용이 이미 있으면 `200`과 저장된 리소스, 새로 만들었으면 `201`과 저장된 리소스입니다.
 - 같은 ID에 다른 내용이 있으면 `409`입니다(보정은 고칠 수 없는 기록이라서). 글은 고칠 수 있어서 아래 버전 규칙을 따릅니다.
 
@@ -81,7 +82,7 @@ JSON은 camelCase(`takenAt`, `photoIds`)로, 지금 seed JSON · `my_data()`와 
 | 순서 | 리소스 | 문서 |
 | --- | --- | --- |
 | 1 | 인증 · 사용자 | [인증 API](api/auth.md) |
-| 2 | 사진 | [사진 목록](api/photos.md) |
+| 2 | 사진 | [사진 목록과 저장](api/photos.md) |
 | 3 | 이미지 | `api/images.md` |
 | 4 | 보정 | `api/corrections.md` |
 | 5 | 글 | `api/posts.md` |
