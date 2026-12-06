@@ -4,39 +4,20 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Response
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, NaiveDatetime, TypeAdapter
 
-from app.auth.session import SessionToken, account_session
+from app.auth.session import SessionToken
 from app.errors import ErrorBody, ValidationErrorBody
+from app.photos.access import open_photo_service_for_session
+from app.photos.models import Photo as PhotoResponse
+from app.photos.models import photo_list
 
 router = APIRouter(tags=["사진"])
-
-
-class ImageSizes(BaseModel):
-    full: bool
-    thumb: bool
-
-
-class Photo(BaseModel):
-    id: str
-    ownerId: UUID
-    fileName: str
-    fileKey: str | None
-    takenAt: NaiveDatetime | None
-    offset: str | None
-    lat: float | None
-    lng: float | None
-    uploadedAt: AwareDatetime
-    images: ImageSizes
-
-
-photo_list = TypeAdapter(list[Photo])
 
 
 @router.get(
     "/photos",
     summary="내 사진 전체 목록",
-    response_model=list[Photo],
+    response_model=list[PhotoResponse],
     responses={
         304: {"description": "현재 계정의 사진 목록이 바뀌지 않음"},
         401: {"model": ErrorBody, "description": "세션이 없거나 만료됨"},
@@ -51,31 +32,14 @@ def get_photos(
     expected_user_id: Annotated[UUID | None, Header(alias="X-User-Id")] = None,
     if_none_match: Annotated[str | None, Header()] = None,
 ) -> Response:
-    with account_session(token, expected_user_id) as session:
-        if isinstance(session, JSONResponse):
-            return session
-        conn, owner = session
-        rows = conn.execute(
-            """
-            select p.id, p.owner_id as "ownerId", p.file_name as "fileName",
-                   p.file_key as "fileKey",
-                   p.taken_at as "takenAt", p.utc_offset as "offset", p.lat, p.lng,
-                   p.uploaded_at as "uploadedAt",
-                   json_build_object('full', exists (
-                       select from photo_images i where (i.owner_id, i.photo_id, i.size)
-                           = (p.owner_id, p.id, 'full')
-                   ), 'thumb', exists (
-                       select from photo_images i where (i.owner_id, i.photo_id, i.size)
-                           = (p.owner_id, p.id, 'thumb')
-                   )) as images
-            from photos p where p.owner_id = %s order by p.taken_at nulls last, p.id
-            """,
-            (owner,),
-        ).fetchall()
+    with open_photo_service_for_session(token, expected_user_id) as service:
+        if isinstance(service, JSONResponse):
+            return service
+        listing = service.list_photos()
 
-    body = photo_list.dump_json(photo_list.validate_python(rows))
+    body = photo_list.dump_json([PhotoResponse.from_dto(photo) for photo in listing.photos])
     # 빈 목록의 본문은 모든 계정에서 같으므로 계정도 검증값에 포함한다.
-    etag = '"' + hashlib.sha256(owner.bytes + body).hexdigest() + '"'
+    etag = '"' + hashlib.sha256(listing.owner.bytes + body).hexdigest() + '"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache", "Vary": "Cookie, X-User-Id"}
     tags = [tag.strip() for tag in (if_none_match or "").split(",")]
     if "*" in tags or any(tag.removeprefix("W/") == etag for tag in tags):

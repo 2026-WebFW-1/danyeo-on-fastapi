@@ -4,6 +4,8 @@ from uuid import UUID
 
 from psycopg import Connection
 
+from app.photos.dto import PhotoDTO
+
 
 @dataclass(frozen=True)
 class PhotoRepository:
@@ -27,3 +29,24 @@ class PhotoRepository:
             "delete from photos where owner_id = %s and id = %s", (self.owner, photo_id)
         )
         return result.rowcount == 1
+
+    def list_owner_photos(self) -> tuple[PhotoDTO, ...]:
+        rows = self.connection.execute(
+            """
+            select photo.id, photo.owner_id, photo.file_name, photo.file_key,
+                   photo.taken_at, photo.utc_offset,
+                   photo.lat, photo.lng, photo.uploaded_at, exists (
+                       select from photo_images as image
+                       where (image.owner_id, image.photo_id, image.size)
+                           = (photo.owner_id, photo.id, 'full')
+                   ) as full, exists (
+                       select from photo_images as image
+                       where (image.owner_id, image.photo_id, image.size)
+                           = (photo.owner_id, photo.id, 'thumb')
+                   ) as thumb
+            from photos as photo where photo.owner_id = %s
+            order by photo.taken_at nulls last, photo.id
+            """,
+            (self.owner,),
+        ).fetchall()
+        return tuple(PhotoDTO(**row) for row in rows)

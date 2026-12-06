@@ -1,13 +1,49 @@
+import hashlib
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import is_dataclass
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.rows import dict_row
 
 from app.config import settings
 from app.main import app
+from app.photos.models import Photo as PhotoResponse
+from app.photos.repository import PhotoRepository
+from app.photos.service import PhotoService
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("count", [1, 16])
+def test_사진과_이미지_상태를_한번에_읽고_연결을_닫은_뒤_응답을_만든다(account, monkeypatch, count):
+    _, owner = account()
+    queries = []
+    execute = psycopg.Cursor.execute
+
+    def count_query(cursor, query, *args, **kwargs):
+        queries.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    with psycopg.connect(settings.database_url, row_factory=dict_row) as conn:
+        conn.execute(
+            "insert into photos(owner_id, id, file_name) "
+            "select %s, photo_number::text, photo_number::text "
+            "from generate_series(1,%s) as photo_number",
+            (owner, count),
+        )
+        conn.execute("insert into photo_images values (%s, '1', 'full')", (owner,))
+        monkeypatch.setattr(psycopg.Cursor, "execute", count_query)
+        listing = PhotoService(PhotoRepository(conn, UUID(owner))).list_photos()
+
+    assert len(queries) == 1
+    assert len(listing.photos) == count
+    assert is_dataclass(listing.photos[0])
+    serialized = [PhotoResponse.from_dto(photo).model_dump() for photo in listing.photos]
+    assert serialized[0]["images"] == {"full": True, "thumb": False}
+    assert len(queries) == 1
 
 
 @pytest.mark.db
@@ -145,12 +181,12 @@ def account():
 @pytest.mark.db
 def test_사진_없는_계정은_다른_계정의_빈_목록을_재사용하지_않는다(account):
     # given
-    a, _ = account()
-    b, _ = account()
-    initial = a.get("/photos")
+    client, _ = account()
+    other_client, _ = account()
+    initial = client.get("/photos")
 
     # when
-    result = b.get("/photos", headers={"If-None-Match": initial.headers["etag"]})
+    result = other_client.get("/photos", headers={"If-None-Match": initial.headers["etag"]})
 
     # then
     assert initial.status_code == result.status_code == 200
@@ -161,7 +197,7 @@ def test_사진_없는_계정은_다른_계정의_빈_목록을_재사용하지_
 @pytest.mark.db
 def test_현재_계정의_사진과_실제_이미지_크기만_보인다(account):
     # given
-    a, owner = account()
+    client, owner = account()
     _, other = account()
     with psycopg.connect(settings.database_url) as conn:
         conn.execute(
@@ -182,7 +218,7 @@ def test_현재_계정의_사진과_실제_이미지_크기만_보인다(account
         )
 
     # when
-    result = a.get("/photos", headers={"X-User-Id": owner})
+    result = client.get("/photos", headers={"X-User-Id": owner})
 
     # then
     assert result.status_code == 200
@@ -211,6 +247,8 @@ def test_같은_목록은_304이고_이미지가_생기면_새_목록을_받는�
             "insert into photos (owner_id, id, file_name) values (%s, 'p1', 'a')", (owner,)
         )
     original = client.get("/photos")
+    digest = hashlib.sha256(UUID(owner).bytes + original.content).hexdigest()
+    assert original.headers["etag"] == f'"{digest}"'
     headers = {"If-None-Match": f'"old", W/{original.headers["etag"]}'}
 
     # when
@@ -221,8 +259,8 @@ def test_같은_목록은_304이고_이미지가_생기면_새_목록을_받는�
 
     # then
     assert unchanged.status_code == 304 and unchanged.content == b""
-    for key in ("etag", "cache-control", "vary"):
-        assert unchanged.headers[key] == original.headers[key]
+    for header_name in ("etag", "cache-control", "vary"):
+        assert unchanged.headers[header_name] == original.headers[header_name]
     assert changed.status_code == 200 and changed.headers["etag"] != original.headers["etag"]
     assert changed.json()[0]["images"] == {"full": True, "thumb": False}
 
