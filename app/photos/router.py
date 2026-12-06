@@ -1,4 +1,3 @@
-import hashlib
 from typing import Annotated
 from uuid import UUID
 
@@ -6,6 +5,7 @@ from fastapi import APIRouter, Header, Response
 from fastapi.responses import JSONResponse
 
 from app.auth.session import SessionToken
+from app.conditional import conditional_list_response
 from app.errors import ErrorBody, ValidationErrorBody
 from app.photos.access import open_photo_service_for_session
 from app.photos.models import Photo as PhotoResponse
@@ -38,10 +38,4 @@ def get_photos(
         listing = service.list_photos()
 
     body = photo_list.dump_json([PhotoResponse.from_dto(photo) for photo in listing.photos])
-    # 빈 목록의 본문은 모든 계정에서 같으므로 계정도 검증값에 포함한다.
-    etag = '"' + hashlib.sha256(listing.owner.bytes + body).hexdigest() + '"'
-    headers = {"ETag": etag, "Cache-Control": "private, no-cache", "Vary": "Cookie, X-User-Id"}
-    tags = [tag.strip() for tag in (if_none_match or "").split(",")]
-    if "*" in tags or any(tag.removeprefix("W/") == etag for tag in tags):
-        return Response(status_code=304, headers=headers)
-    return Response(body, media_type="application/json", headers=headers)
+    return conditional_list_response(listing.owner, body, if_none_match)
