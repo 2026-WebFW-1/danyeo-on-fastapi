@@ -34,7 +34,7 @@ def test_사진_한_장을_지우면_같은_계정의_다른_사진과_다른_�
     assert result.status_code == 204 and result.content == b""
     refreshed = client.get("/photos", headers={"If-None-Match": previous})
     assert refreshed.status_code == 200
-    assert [p["id"] for p in refreshed.json()] == ["keep"]
+    assert [photo["id"] for photo in refreshed.json()] == ["keep"]
     assert other_client.get("/photos").json()[0]["images"]["thumb"]
     with psycopg.connect(settings.database_url) as conn:
         images = conn.execute("select 1 from photo_images where owner_id = %s", (owner,))
@@ -91,7 +91,7 @@ def test_삭제를_커밋하지_못하면_503이고_사진이_남는다(account,
         result = client.delete("/photos", params={"id": "p"})
 
     assert result.status_code == 503 and result.json()["code"] == "DATABASE_UNAVAILABLE"
-    assert [p["id"] for p in client.get("/photos").json()] == ["p"]
+    assert [photo["id"] for photo in client.get("/photos").json()] == ["p"]
 
 
 @pytest.mark.db
@@ -106,7 +106,7 @@ def test_삭제의_인증과_입력_검사가_실패하면_원래_사진이_남�
     wrong_origin = client.delete("/photos", params=target, headers={"Origin": "https://else.test"})
     assert wrong_account.status_code == 409
     assert wrong_origin.status_code == 403
-    assert [p["id"] for p in client.get("/photos").json()] == ["p"]
+    assert [photo["id"] for photo in client.get("/photos").json()] == ["p"]
 
 
 def test_세션_쿠키가_없으면_사진_캐시를_검증하지_않는다():

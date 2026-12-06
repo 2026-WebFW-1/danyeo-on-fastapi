@@ -10,7 +10,7 @@ from app.photos.service import PhotoService
 
 
 @contextmanager
-def authenticated_photos(
+def open_photo_service_for_session(
     token: str | None, expected_user_id: UUID | None
 ) -> Iterator[PhotoService | JSONResponse]:
     with account_session(token, expected_user_id) as session:

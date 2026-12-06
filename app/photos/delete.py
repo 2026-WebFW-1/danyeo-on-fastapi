@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, StringConstraints
 
 from app.auth.session import SessionToken, different_origin
 from app.errors import ErrorBody, ValidationErrorBody
-from app.photos.access import authenticated_photos
+from app.photos.access import open_photo_service_for_session
 from app.photos.service import DeleteResult
 
 router = APIRouter(tags=["사진"])
@@ -44,7 +44,7 @@ def delete_photo(
             status_code=403,
         )
     try:
-        with authenticated_photos(token, expected_user_id) as service:
+        with open_photo_service_for_session(token, expected_user_id) as service:
             if isinstance(service, JSONResponse):
                 return service
             result = service.delete_photo(photo_ids[0], uploaded_at)
