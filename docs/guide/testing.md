@@ -12,6 +12,7 @@ uv run pytest -v -k health     # 이름으로 고르기
 
 ## 쓰는 규칙
 
+- 테스트는 대상 코드와 같은 도메인에 둡니다. `app/photos/` 테스트는 `tests/photos/`에, 그 도메인에서만 쓰는 fixture는 같은 폴더의 `conftest.py`에 둡니다. `scripts/` 테스트는 `tests/scripts/`에 둡니다.
 - 본문을 `# given`, `# when`, `# then`으로 나눕니다. 실행과 확인이 한 줄이어도 나눕니다.
 - 테스트 하나에 동작 하나만 둡니다. 조건이 여럿이면 테스트를 나눕니다.
 - 테스트 데이터는 그 테스트의 `given`에서 만듭니다. 파일 위쪽에 긴 공용 데이터를 두지 않습니다.
