@@ -4,7 +4,7 @@ from uuid import UUID
 
 from psycopg import Connection
 
-from app.photos.dto import PhotoDTO
+from app.photos.dto import PhotoDTO, PhotoToSave, UploadCandidate
 
 
 @dataclass(frozen=True)
@@ -50,3 +50,43 @@ class PhotoRepository:
             (self.owner,),
         ).fetchall()
         return tuple(PhotoDTO(**row) for row in rows)
+
+    def find_candidates_by_id_or_file_name(
+        self, photos: tuple[PhotoToSave, ...]
+    ) -> list[UploadCandidate]:
+        rows = self.connection.execute(
+            """
+            select photo.id, file_name, taken_at, utc_offset, lat, lng, file_key, created_by_upload,
+                   array(select size from photo_images as image
+                         where (image.owner_id, image.photo_id) = (photo.owner_id, photo.id)
+                   ) as sizes
+            from photos as photo where owner_id = %s and (id = any(%s) or file_name = any(%s))
+            order by uploaded_at, id
+            """,
+            (self.owner, [photo.id for photo in photos], [photo.file_name for photo in photos]),
+        )
+        return [UploadCandidate(**row) for row in rows]
+
+    def insert_photos_and_fill_missing_file_keys(
+        self, new_photos: list[UploadCandidate], file_keys_to_fill: dict[str, str]
+    ) -> None:
+        with self.connection.cursor() as cursor:
+            cursor.executemany(
+                """
+                insert into photos(owner_id, id, file_name, taken_at, utc_offset, lat, lng,
+                                   file_key, created_by_upload)
+                values (%(owner_id)s,%(id)s,%(file_name)s,%(taken_at)s,%(utc_offset)s,%(lat)s,
+                        %(lng)s,%(file_key)s,%(created_by_upload)s)
+                """,
+                [vars(photo) | {"owner_id": self.owner} for photo in new_photos],
+            )
+        if file_keys_to_fill:
+            self.connection.execute(
+                """
+                update photos as photo set file_key = missing_key.file_key
+                from unnest(%s::text[], %s::text[]) as missing_key(id, file_key)
+                where photo.owner_id = %s and photo.id = missing_key.id
+                  and photo.file_key is null
+                """,
+                (list(file_keys_to_fill), list(file_keys_to_fill.values()), self.owner),
+            )
