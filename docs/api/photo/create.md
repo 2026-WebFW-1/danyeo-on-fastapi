@@ -2,6 +2,30 @@
 
 선택한 사진의 메타데이터를 한 트랜잭션으로 저장하고, 각 사진에서 이어 올릴 이미지 크기를 알려 준다.
 
+## 호출 흐름
+
+```mermaid
+sequenceDiagram
+    participant UI as 업로드 화면
+    participant API as 사진 라우터
+    participant S as PhotoService
+    participant R as PhotoRepository
+    participant DB as PostgreSQL
+    UI->>API: POST /photos · 사진 목록 필수, 업로드 시도 ID 선택
+    API->>DB: 세션 계정 조회
+    API->>S: 계정 확인 후 사진 저장 요청
+    S->>R: 계정 쓰기 잠금 후 후보 조회
+    R->>DB: 계정 행 잠금, ID 또는 파일명으로 조회
+    DB-->>R: 기존 사진과 업로드된 이미지 크기
+    R-->>S: 저장 후보
+    S->>S: 입력별 신규·기존·충돌 판정
+    S->>R: 신규 사진 저장 및 누락 파일 키 채우기
+    R->>DB: 해당 행에 변경 적용
+    S-->>API: 입력 순서대로 저장 결과
+    API-->>UI: 커밋 후 200 · 항목별 결과
+    UI->>UI: 신규·기존 항목의 missingSizes만 이어 올리기
+```
+
 ## 요청
 
 필수 쿠키 `session`으로 소유자를 정한다. `X-User-Id`와 `X-Upload-Id`는 선택 헤더다. 프런트는 저장을 시작한 계정을 `X-User-Id`로 보내고, 이번 저장을 식별하는 UUID를 `X-Upload-Id`로 보낸다. 응답을 잃으면 첫 요청의 사진 ID와 시도 UUID를 그대로 사용한다.

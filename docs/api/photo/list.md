@@ -2,6 +2,31 @@
 
 챕터는 지점의 사진 ID를 목록과 연결하고, 사진 정리는 위치와 촬영 시각을 기준으로 분류한다. Journey가 전체 사진을 계산에 사용하므로 한 계정의 전체 목록을 반환한다.
 
+## 호출 흐름
+
+```mermaid
+sequenceDiagram
+    participant UI as 사진 화면
+    participant API as 사진 라우터
+    participant S as PhotoService
+    participant R as PhotoRepository
+    participant DB as PostgreSQL
+    UI->>API: GET /photos · 재조회면 If-None-Match 전달
+    API->>DB: 세션 계정 조회
+    API->>S: 계정 확인 후 목록 요청
+    S->>R: 내 사진 목록 조회
+    R->>DB: 사진과 이미지 업로드 여부 조회
+    DB-->>R: 촬영 시각순 결과
+    R-->>S: 사진 목록
+    S-->>API: 소유자와 사진 목록
+    API->>API: 소유자와 응답 본문으로 ETag 계산
+    alt 요청의 검증값 일치
+        API-->>UI: 304 · 캐시한 목록 재사용
+    else 첫 조회 또는 목록 변경
+        API-->>UI: 200 · 받은 목록으로 갱신
+    end
+```
+
 ## 요청
 
 필수 쿠키 `session`으로 소유자를 정한다. `X-User-Id`는 선택 헤더다. 프런트는 조회 도중 계정이 바뀌는 경우를 구별하려고 읽기를 시작한 계정의 ID를 보낸다. 서버는 이 값과 쿠키의 계정이 다르면 `409 SESSION_USER_CHANGED`를 반환한다. 빈 목록에도 이 검사를 적용한다.
