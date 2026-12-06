@@ -1,5 +1,7 @@
+import hashlib
 from contextlib import closing
 from functools import lru_cache
+from uuid import UUID
 
 import boto3.session
 from botocore.config import Config
@@ -49,3 +51,16 @@ def image_media_type(content: bytes) -> str:
     if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
         return "image/webp"
     raise ValueError("저장한 이미지의 형식을 확인할 수 없습니다.")
+
+
+def write_image_by_content_hash(owner: UUID, content: bytes, media_type: str) -> str:
+    if not settings.photo_s3_endpoint:
+        raise PhotoStorageUnavailable
+    object_key = f"{owner}/content/{hashlib.sha256(content).hexdigest()}"
+    try:
+        photo_bucket_client(settings.photo_s3_endpoint).put_object(
+            Bucket="photos", Key=object_key, Body=content, ContentType=media_type
+        )
+    except (BotoCoreError, ClientError) as error:
+        raise PhotoStorageUnavailable from error
+    return object_key

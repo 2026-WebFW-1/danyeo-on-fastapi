@@ -5,6 +5,12 @@ from uuid import UUID
 
 
 @dataclass(frozen=True, slots=True)
+class RegisteredPhotoFile:
+    uploaded_at: datetime
+    file_key: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class PhotoDTO:
     id: str
     owner_id: UUID
@@ -41,6 +47,7 @@ class StoredPhotoDTO:
     input_id: str
     status: Literal["created", "existing"]
     photo_id: str
+    uploaded_at: datetime
     missing_sizes: tuple[Literal["full", "thumb"], ...]
 
 
@@ -59,6 +66,7 @@ class UploadCandidate:
     lng: float | None
     file_key: str | None
     created_by_upload: UUID | None
+    uploaded_at: datetime
     sizes: list[str]
 
     def matches_metadata(self, photo: PhotoToSave) -> bool:

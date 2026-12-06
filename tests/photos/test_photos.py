@@ -63,6 +63,7 @@ def test_저장_요청을_DTO로_넘기고_커밋한_뒤_항목별_응답을_만
         "inputId": "p",
         "status": "created",
         "photoId": "p",
+        "uploadedAt": results[0].uploaded_at,
         "missingSizes": [],
     }
 
@@ -348,7 +349,12 @@ def test_혼합_저장과_응답_유실_재시도에서_신규_수와_원래_ID�
     # then
     assert first.status_code == retry.status_code == other_upload.status_code == 200
     assert first.json()[0]["missingSizes"] == ["full", "thumb"]
-    assert retry.json() == [
+    saved = retry.json()
+    upload_times = {photo["id"]: photo["uploadedAt"] for photo in client.get("/photos").json()}
+    for photo in saved:
+        if photo["status"] != "conflict":
+            assert photo.pop("uploadedAt") == upload_times[photo["photoId"]]
+    assert saved == [
         {"inputId": "new", "status": "created", "photoId": "new", "missingSizes": ["full"]},
         {"inputId": "copy", "status": "existing", "photoId": "older", "missingSizes": ["thumb"]},
         {"inputId": "used", "status": "conflict"},
@@ -443,9 +449,16 @@ def test_뒤늦게_이미지를_만들면_원래_행으로_복구하고_공개_�
             "inputId": "copy",
             "status": "existing",
             "photoId": "old",
+            "uploadedAt": before[1]["uploadedAt"],
             "missingSizes": ["full", "thumb"],
         },
-        {"inputId": "demo", "status": "existing", "photoId": "demo", "missingSizes": []},
+        {
+            "inputId": "demo",
+            "status": "existing",
+            "photoId": "demo",
+            "uploadedAt": before[0]["uploadedAt"],
+            "missingSizes": [],
+        },
     ]
     assert after == [before[0], {**before[1], "fileKey": f"photos:{owner}/old"}]
 

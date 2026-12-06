@@ -1,6 +1,6 @@
 # API 설계
 
-이 서버는 danyeo-on 프런트의 Supabase 호출(`src/services/`)을 리소스별 REST API로 옮기고 있습니다. 인증, 사진 메타데이터와 이미지 조회를 제공합니다.
+이 서버는 danyeo-on 프런트의 Supabase 호출(`src/services/`)을 리소스별 REST API로 옮기고 있습니다. 인증, 사진 메타데이터 저장과 이미지 업로드·조회를 제공합니다.
 
 판단 기준은 하나입니다. **프런트가 들고 있는 서버 데이터의 복사본을, 적은 요청으로 틀리지 않게 맞출 수 있는가.** 아래 규칙은 모두 이 기준에서 나왔습니다.
 
@@ -15,7 +15,7 @@
 | `rpc('my_data')` | `GET /me` · `GET /photos` · `GET /corrections` · `GET /posts` |
 | `rpc('save_photos')` | `POST /photos` |
 | 사진 정리에서 한 장 영구 삭제 | [`DELETE /photos?id=…`](api/photo/delete.md) |
-| `storage.upload` · `createSignedUrl` · `list` · `remove` | 이미지 업로드는 후속 설계. [이미지 조회](api/photo/image.md), 목록은 `GET /photos`의 `images` |
+| `storage.upload` · `createSignedUrl` · `list` | [이미지 업로드](api/photo/upload.md), [이미지 조회](api/photo/image.md), 목록은 `GET /photos`의 `images` |
 | `rpc('add_correction')` | `PUT /corrections/{id}` |
 | `corrections.delete()` | `DELETE /corrections/{id}` |
 | `correction_photos.update()` | `POST /corrections/{id}/move-photo` |
@@ -90,12 +90,13 @@ HTTP 메서드와 경로 한 쌍을 `api/<도메인>/<동작>.md` 한 파일에 
 | 로그아웃 | [`POST /auth/logout`](api/auth/logout.md) |
 | 내 사진 목록 조회 | [`GET /photos`](api/photo/list.md) |
 | 썸네일·크게 보기 | [`GET /photos/image/{size}`](api/photo/image.md) |
+| 썸네일·보기용 이미지 업로드 | [`PUT /photos/image/{size}`](api/photo/upload.md) |
 | 사진 메타데이터 저장 | [`POST /photos`](api/photo/create.md) |
 | 사진 한 장 삭제 | [`DELETE /photos`](api/photo/delete.md) |
 | 서버 실행 확인 | [`GET /health/live`](api/health/live.md) |
 | DB 연결 준비 확인 | [`GET /health/ready`](api/health/ready.md) |
 
-후속 설계는 이미지 업로드, 보정, 글, 사진별 글, Journey 순서로 진행합니다. 구현 과정에서 위 대응표의 제안 경로가 바뀔 수 있습니다.
+후속 설계는 보정, 글, 사진별 글, Journey 순서로 진행합니다. 구현 과정에서 위 대응표의 제안 경로가 바뀔 수 있습니다.
 
 라이브러리 선택과 안 쓴 이유는 [stack/](stack/README.md)에, 작업 절차는 [guide/](guide/)에 있습니다.
 

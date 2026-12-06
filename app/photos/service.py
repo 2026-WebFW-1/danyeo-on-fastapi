@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum, auto
 from uuid import UUID
 
@@ -11,6 +11,7 @@ from app.photos.dto import (
     UploadCandidate,
 )
 from app.photos.repository import PhotoRepository
+from app.photos.storage import write_image_by_content_hash
 
 
 class DeleteResult(Enum):
@@ -20,24 +21,46 @@ class DeleteResult(Enum):
     REJECTED = auto()
 
 
+class ImageUploadResult(Enum):
+    STORED = auto()
+    NOT_FOUND = auto()
+    CHANGED = auto()
+    NOT_UPLOADABLE = auto()
+
+
 @dataclass(frozen=True)
 class PhotoService:
     repository: PhotoRepository
 
     def find_image_object_key(self, photo_id: str, size: str) -> str | None:
-        if self.repository.has_registered_image(photo_id, size):
-            return f"{self.repository.owner}/{size}/{photo_id}.webp"
-        return None
+        return self.repository.find_image_object_key(photo_id, size)
+
+    def upload_file_key(self, photo_id: str) -> str:
+        return f"photos:{self.repository.owner}/{photo_id}"
+
+    def store_image(
+        self, photo_id: str, size: str, uploaded_at: datetime, content: bytes, media_type: str
+    ) -> ImageUploadResult:
+        target = self.repository.select_uploaded_at_and_file_key_for_update(photo_id)
+        if target is None:
+            return ImageUploadResult.NOT_FOUND
+        if target.uploaded_at != uploaded_at:
+            return ImageUploadResult.CHANGED
+        if target.file_key != self.upload_file_key(photo_id):
+            return ImageUploadResult.NOT_UPLOADABLE
+        object_key = write_image_by_content_hash(self.repository.owner, content, media_type)
+        self.repository.register_image_object(photo_id, size, object_key)
+        return ImageUploadResult.STORED
 
     def list_photos(self) -> PhotoListing:
         return PhotoListing(self.repository.owner, self.repository.list_owner_photos())
 
     def delete_photo(self, photo_id: str, uploaded_at: datetime | None) -> DeleteResult:
         self.repository.lock_owner_for_photo_write()
-        stored_uploaded_at = self.repository.select_uploaded_at_for_update(photo_id)
-        if stored_uploaded_at is None:
+        target = self.repository.select_uploaded_at_and_file_key_for_update(photo_id)
+        if target is None:
             return DeleteResult.NOT_FOUND
-        if uploaded_at is not None and uploaded_at != stored_uploaded_at:
+        if uploaded_at is not None and uploaded_at != target.uploaded_at:
             return DeleteResult.CHANGED
         if self.repository.delete_by_photo_id(photo_id):
             return DeleteResult.DELETED
@@ -59,7 +82,6 @@ class PhotoService:
         new_photos = []
         file_keys_to_fill = {}
         save_results = []
-        owner = self.repository.owner
         for photo in photos:
             file_and_time = (photo.file_name, photo.taken_at)
             candidate = candidates_by_id.get(photo.id)
@@ -68,7 +90,7 @@ class PhotoService:
                 continue
             candidate = candidate or candidates_by_file_and_time.get(file_and_time)
             stored_photo_id = candidate.id if candidate else photo.id
-            upload_file_key = f"photos:{owner}/{stored_photo_id}"
+            upload_file_key = self.upload_file_key(stored_photo_id)
             if candidate is None:
                 created_by_this_upload = True
                 candidate = UploadCandidate(
@@ -80,6 +102,7 @@ class PhotoService:
                     lng=photo.lng,
                     file_key=upload_file_key if photo.has_image else None,
                     created_by_upload=upload_id,
+                    uploaded_at=datetime.now(UTC),
                     sizes=[],
                 )
                 candidates_by_id[photo.id] = candidates_by_file_and_time[file_and_time] = candidate
@@ -103,6 +126,7 @@ class PhotoService:
                     input_id=photo.id,
                     status="created" if created_by_this_upload else "existing",
                     photo_id=candidate.id,
+                    uploaded_at=candidate.uploaded_at,
                     missing_sizes=tuple(missing_sizes),
                 )
             )
