@@ -6,11 +6,16 @@ from fastapi.responses import JSONResponse
 
 from app.auth.session import SessionToken, account_session, different_origin
 from app.conditional import conditional_list_response
-from app.corrections.inputs import CorrectionInput, ResourceId
+from app.corrections.inputs import AnchorMoveInput, CorrectionInput, ResourceId
 from app.corrections.models import Correction, correction_list
 from app.corrections.repository import CorrectionRepository
 from app.corrections.save import CorrectionSaveRejected, save_correction
-from app.corrections.service import delete_correction, list_corrections
+from app.corrections.service import (
+    AnchorMoveRejected,
+    delete_correction,
+    list_corrections,
+    move_correction_anchor,
+)
 from app.errors import ErrorBody, ValidationErrorBody
 
 router = APIRouter(tags=["보정"])
@@ -119,4 +124,47 @@ def delete_own_correction(
         if isinstance(session, JSONResponse):
             return session
         delete_correction(CorrectionRepository(*session), id)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.patch(
+    "/corrections/{id}/anchors",
+    summary="사진 삭제 전 분할·병합 기준 옮기기",
+    status_code=204,
+    response_class=Response,
+    responses={
+        401: {"model": ErrorBody, "description": "세션이 없거나 만료됨"},
+        403: {"model": ErrorBody, "description": "다른 출처의 브라우저 요청"},
+        404: {"model": ErrorBody, "description": "내 보정 또는 도착 사진이 없음"},
+        409: {"model": ErrorBody, "description": "계정 변경 또는 기준 사진 충돌"},
+        422: {"model": ValidationErrorBody, "description": "ID 또는 이동 입력 오류"},
+        500: {"model": ErrorBody, "description": "서버 처리 실패"},
+        503: {"model": ErrorBody, "description": "DB 연결 또는 쓰기 불가"},
+    },
+)
+def patch_correction_anchors(
+    id: ResourceId,
+    payload: AnchorMoveInput,
+    request: Request,
+    token: SessionToken,
+    expected_user_id: Annotated[UUID | None, Header(alias="X-User-Id")] = None,
+) -> Response:
+    if different_origin(request):
+        return JSONResponse(
+            {"code": "ORIGIN_MISMATCH", "message": "이 주소에서는 보정 기준을 옮길 수 없어요."},
+            status_code=403,
+        )
+    try:
+        with account_session(token, expected_user_id) as session:
+            if isinstance(session, JSONResponse):
+                return session
+            move_correction_anchor(CorrectionRepository(*session), id, payload)
+    except AnchorMoveRejected as error:
+        (code,) = error.args
+        status, message = {
+            "CORRECTION_NOT_FOUND": (404, "내 목록에 없는 보정이에요."),
+            "PHOTO_NOT_FOUND": (404, "내 목록에 없는 도착 사진이에요."),
+            "CORRECTION_ANCHOR_CONFLICT": (409, "현재 보정에서는 이 기준을 옮길 수 없어요."),
+        }[code]
+        return JSONResponse({"code": code, "message": message}, status_code=status)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})

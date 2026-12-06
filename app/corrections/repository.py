@@ -86,3 +86,28 @@ class CorrectionRepository:
                (owner_id, request_id, correction_id, original_photo_ids) values (%s, %s, %s, %s)""",
             (self.owner, request_id, correction_id, photo_ids),
         )
+
+    def select_type_for_no_key_update(self, correction_id: str) -> str | None:
+        row = self.connection.execute(
+            "select type from corrections where owner_id=%s and id=%s for no key update",
+            (self.owner, correction_id),
+        ).fetchone()
+        return row["type"] if row else None
+
+    def select_ordered_photo_ids_for_update(self, correction_id: str) -> list[str]:
+        rows = self.connection.execute(
+            "select photo_id from correction_photos where owner_id=%s and correction_id=%s "
+            "order by seq for update",
+            (self.owner, correction_id),
+        ).fetchall()
+        return [row["photo_id"] for row in rows]
+
+    def replace_linked_photo(
+        self, correction_id: str, from_photo_id: str, to_photo_id: str
+    ) -> bool:
+        result = self.connection.execute(
+            "update correction_photos set photo_id=%s "
+            "where owner_id=%s and correction_id=%s and photo_id=%s",
+            (to_photo_id, self.owner, correction_id, from_photo_id),
+        )
+        return result.rowcount == 1

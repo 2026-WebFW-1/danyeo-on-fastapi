@@ -1,6 +1,6 @@
 # API 설계
 
-이 서버는 danyeo-on 프런트의 Supabase 호출(`src/services/`)을 리소스별 REST API로 옮기고 있습니다. 인증, 사진 메타데이터 저장, 이미지 업로드·조회, 보정 저장·조회·해제를 제공합니다.
+이 서버는 danyeo-on 프런트의 Supabase 호출(`src/services/`)을 리소스별 REST API로 옮기고 있습니다. 인증, 사진 메타데이터 저장, 이미지 업로드·조회, 보정 저장·조회·해제와 기준 사진 이동을 제공합니다.
 
 판단 기준은 하나입니다. **프런트가 들고 있는 서버 데이터의 복사본을, 적은 요청으로 틀리지 않게 맞출 수 있는가.** 아래 규칙은 모두 이 기준에서 나왔습니다.
 
@@ -18,7 +18,7 @@
 | `storage.upload` · `createSignedUrl` · `list` | [이미지 업로드](api/photo/upload.md), [이미지 조회](api/photo/image.md), 목록은 `GET /photos`의 `images` |
 | `rpc('add_correction')` | `PUT /corrections/{id}` |
 | `corrections.delete()` | `DELETE /corrections/{id}` |
-| `correction_photos.update()` | `POST /corrections/{id}/move-photo` |
+| `correction_photos.update()` | `PATCH /corrections/{id}/anchors` |
 | `rpc('save_post')` · `posts.delete()` | `PUT /posts/{id}` · `DELETE /posts/{id}` |
 | `photo_notes.select().in(ids)` (100개씩 나눠 요청) | `GET /photo-notes` |
 | `journeys` 읽기 · 쓰기 | `GET /journey` · `PUT /journey` |
@@ -92,6 +92,7 @@ HTTP 메서드와 경로 한 쌍을 `api/<도메인>/<동작>.md` 한 파일에 
 | 내 보정 목록 조회 | [`GET /corrections`](api/correction/list.md) |
 | 내 사진의 보정 저장 | [`PUT /corrections/{id}`](api/correction/save.md) |
 | 제외 복구·보정 취소 | [`DELETE /corrections/{id}`](api/correction/delete.md) |
+| 분할·병합 기준 사진 이동 | [`PATCH /corrections/{id}/anchors`](api/correction/move.md) |
 | 썸네일·크게 보기 | [`GET /photos/image/{size}`](api/photo/image.md) |
 | 썸네일·보기용 이미지 업로드 | [`PUT /photos/image/{size}`](api/photo/upload.md) |
 | 사진 메타데이터 저장 | [`POST /photos`](api/photo/create.md) |
