@@ -6,8 +6,10 @@ from fastapi.responses import JSONResponse
 from psycopg.errors import ReadOnlySqlTransaction
 from pydantic import AwareDatetime, StringConstraints
 
-from app.auth.session import SessionToken, account_session, different_origin
+from app.auth.session import SessionToken, different_origin
 from app.errors import ErrorBody, ValidationErrorBody
+from app.photos.access import authenticated_photos
+from app.photos.service import DeleteResult
 
 router = APIRouter(tags=["사진"])
 PhotoId = Annotated[str, StringConstraints(min_length=1, pattern=r"^[^\x00]+$")]
@@ -42,36 +44,20 @@ def delete_photo(
             status_code=403,
         )
     try:
-        with account_session(token, expected_user_id) as session:
-            if isinstance(session, JSONResponse):
-                return session
-            conn, owner = session
-            conn.execute("select id from users where id = %s for no key update", (owner,))
-            photo = conn.execute(
-                "select uploaded_at from photos where owner_id = %s and id = %s for update",
-                (owner, photo_ids[0]),
-            ).fetchone()
-            if photo is None:
-                return JSONResponse(
-                    {"code": "PHOTO_NOT_FOUND", "message": "내 사진 목록에 없는 사진이에요."},
-                    status_code=404,
-                )
-            if uploaded_at is not None and uploaded_at != photo["uploaded_at"]:
-                return JSONResponse(
-                    {"code": "PHOTO_CHANGED", "message": "같은 ID로 새 사진이 등록됐어요."},
-                    status_code=412,
-                )
-            result = conn.execute(
-                "delete from photos where owner_id = %s and id = %s", (owner, photo_ids[0])
-            )
-            if result.rowcount != 1:
-                return JSONResponse(
-                    {"code": "PHOTO_DELETE_REJECTED", "message": "DB가 사진 삭제를 거부했어요."},
-                    status_code=409,
-                )
+        with authenticated_photos(token, expected_user_id) as service:
+            if isinstance(service, JSONResponse):
+                return service
+            result = service.delete(photo_ids[0], uploaded_at)
     except ReadOnlySqlTransaction:
         return JSONResponse(
             {"code": "PHOTO_DELETE_REJECTED", "message": "DB가 사진 삭제를 거부했어요."},
             status_code=503,
         )
-    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    if result is DeleteResult.DELETED:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    status, code, message = {
+        DeleteResult.NOT_FOUND: (404, "PHOTO_NOT_FOUND", "내 사진 목록에 없는 사진이에요."),
+        DeleteResult.CHANGED: (412, "PHOTO_CHANGED", "같은 ID로 새 사진이 등록됐어요."),
+        DeleteResult.REJECTED: (409, "PHOTO_DELETE_REJECTED", "DB가 사진 삭제를 거부했어요."),
+    }[result]
+    return JSONResponse({"code": code, "message": message}, status_code=status)

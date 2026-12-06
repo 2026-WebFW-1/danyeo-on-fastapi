@@ -79,6 +79,22 @@ def test_삭제가_거부되면_사진과_이미지_완료_기록을_보존한�
 
 
 @pytest.mark.db
+def test_삭제를_커밋하지_못하면_503이고_사진이_남는다(account, monkeypatch):
+    client, _ = account()
+    assert client.post("/photos", json={"photos": [{"id": "p", "fileName": "p"}]}).is_success
+
+    def fail_commit(connection):
+        raise psycopg.OperationalError("commit unavailable")
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(psycopg.Connection, "commit", fail_commit)
+        result = client.delete("/photos", params={"id": "p"})
+
+    assert result.status_code == 503 and result.json()["code"] == "DATABASE_UNAVAILABLE"
+    assert [p["id"] for p in client.get("/photos").json()] == ["p"]
+
+
+@pytest.mark.db
 def test_삭제의_인증과_입력_검사가_실패하면_원래_사진이_남는다(account):
     client, _ = account()
     target = {"id": "p"}
